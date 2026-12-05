@@ -1,0 +1,19 @@
+# คัดลอกเป็น .dev.vars สำหรับรันในเครื่อง (ห้าม commit .dev.vars)
+SESSION_SECRET=เปลี่ยนเป็นค่าสุ่มยาวๆ
+# 32 ไบต์ base64: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+ENCRYPTION_KEY=
+# mock = ทุกสลิปผ่าน (ใช้ทดสอบ) | thunder = ตรวจจริงด้วย Thunder | easyslip = ตรวจจริงด้วย EasySlip
+SLIP_PROVIDER=mock
+# API key จาก developer.thunder.in.th
+THUNDER_API_KEY=
+EASYSLIP_API_KEY=
+# Turnstile test keys (ผ่านเสมอ)
+TURNSTILE_SITE_KEY=1x00000000000000000000AA
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+# ว่างไว้ = พิมพ์อีเมลลง console แทนการส่งจริง
+RESEND_API_KEY=
+EMAIL_FROM=Premium Shop <no-reply@example.com>
+# แจ้งเตือน admin (ไม่บังคับ)
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+DISCORD_WEBHOOK_URL=

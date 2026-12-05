@@ -1,0 +1,50 @@
+/**
+ * Cloudflare Worker config
+ * - ค่าระดับบนสุด = production (branch main)
+ * - env.preview  = preview (branch dev)  → deploy ด้วย `npm run deploy:preview`
+ * ค่า secret (SESSION_SECRET, ENCRYPTION_KEY, ...) ตั้งด้วย `wrangler secret put` — ดู SETUP.md
+ */
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "premium-shop",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"main": "./workers/app.ts",
+	"observability": { "enabled": true },
+	"upload_source_maps": true,
+	"triggers": { "crons": ["*/5 * * * *"] },
+	"vars": {
+		"SLIP_PROVIDER": "thunder",
+		"TURNSTILE_SITE_KEY": "REPLACE_WITH_TURNSTILE_SITE_KEY",
+		"EMAIL_FROM": "Premium Shop <no-reply@example.com>"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "premium-shop",
+			"database_id": "REPLACE_WITH_PRODUCTION_D1_ID",
+			"migrations_dir": "migrations"
+		}
+	],
+	"r2_buckets": [{ "binding": "BUCKET", "bucket_name": "premium-shop" }],
+	"env": {
+		"preview": {
+			"name": "premium-shop-preview",
+			"triggers": { "crons": ["*/5 * * * *"] },
+			"vars": {
+				"SLIP_PROVIDER": "mock",
+				"TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+				"EMAIL_FROM": "Premium Shop <no-reply@example.com>"
+			},
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "premium-shop-preview",
+					"database_id": "REPLACE_WITH_PREVIEW_D1_ID",
+					"migrations_dir": "migrations"
+				}
+			],
+			"r2_buckets": [{ "binding": "BUCKET", "bucket_name": "premium-shop-preview" }]
+		}
+	}
+}

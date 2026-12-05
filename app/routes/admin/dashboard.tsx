@@ -1,0 +1,172 @@
+import { Form, Link, useSearchParams, useSubmit } from "react-router";
+import type { Route } from "./+types/dashboard";
+import { rawDb } from "~/db/client.server";
+import { requireAdmin } from "~/lib/auth.server";
+import { compactBaht, formatBaht } from "~/lib/money";
+import { can } from "~/lib/permissions";
+import { monthLabel } from "~/lib/dates";
+import { currentMonth, dailySales, monthRange, monthlySales, salesMonths, salesSummary, topProducts } from "~/lib/reports.server";
+import { getSettings } from "~/lib/settings.server";
+import { BarChart } from "~/components/bar-chart";
+import { Icon } from "~/components/icons";
+
+export async function loader({ request }: Route.LoaderArgs) {
+  const admin = await requireAdmin(request);
+  const sp = new URL(request.url).searchParams;
+  const settings = await getSettings();
+  const db = rawDb();
+  const finance = can(admin, "finance:view");
+  const range = sp.get("range") === "monthly" ? "monthly" : "daily";
+  const month = monthRange(sp.get("month") ?? "") ? sp.get("month")! : currentMonth();
+
+  const [counts, lowStock, financeData] = await Promise.all([
+    can(admin, "orders:view")
+      ? db
+          .prepare(`SELECT COUNT(CASE WHEN status='reviewing' THEN 1 END) AS reviewing, COUNT(CASE WHEN status='pending' THEN 1 END) AS pending FROM orders`)
+          .first<{ reviewing: number; pending: number }>()
+      : null,
+    can(admin, "products:view")
+      ? db
+          .prepare(
+            `SELECT p.id, p.name, COUNT(s.id) AS stock FROM products p
+             LEFT JOIN stock_items s ON s.product_id = p.id AND s.status = 'available' AND (s.expires_at IS NULL OR s.expires_at > ?2)
+             WHERE p.is_active = 1 GROUP BY p.id HAVING stock <= ?1 ORDER BY stock ASC LIMIT 10`,
+          )
+          .bind(settings.lowStockThreshold, Date.now())
+          .all<{ id: number; name: string; stock: number }>()
+          .then((r) => r.results)
+      : null,
+    finance
+      ? Promise.all([salesSummary(), range === "monthly" ? monthlySales(12) : dailySales(30), topProducts(month, 10), salesMonths()]).then(
+          ([summary, series, top, months]) => ({ summary, series, top, months }),
+        )
+      : null,
+  ]);
+
+  return {
+    counts,
+    lowStock,
+    finance: financeData,
+    range,
+    month,
+    needsSetup: can(admin, "settings:edit") && !settings.promptpayId && !settings.bankAccountNumber,
+  };
+}
+
+function Stat({ label, value, sub, to }: { label: string; value: string; sub?: string; to?: string }) {
+  const body = (
+    <>
+      <div className="text-xs text-slate-500 md:text-sm">{label}</div>
+      <div className="mt-1 text-xl font-bold tabular-nums md:text-2xl">{value}</div>
+      {sub && <div className="text-xs text-slate-500">{sub}</div>}
+    </>
+  );
+  return to ? <Link to={to} className="card p-4 hover:border-brand-500">{body}</Link> : <div className="card p-4">{body}</div>;
+}
+
+export default function Dashboard({ loaderData }: Route.ComponentProps) {
+  const { counts, lowStock, finance, range, month, needsSetup } = loaderData;
+  const [sp] = useSearchParams();
+  const submit = useSubmit();
+  const withParam = (k: string, v: string) => {
+    const n = new URLSearchParams(sp);
+    n.set(k, v);
+    return `?${n}`;
+  };
+  const maxQty = Math.max(1, ...(finance?.top.map((t) => t.qty) ?? [1]));
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-bold md:text-2xl">แดชบอร์ด</h1>
+      {needsSetup && (
+        <Link to="/admin/settings" className="block rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <Icon name="alert" className="mr-1 inline h-4 w-4 align-[-3px]" />ยังไม่ได้ตั้งค่าช่องทางรับเงิน — แตะเพื่อตั้งค่าพร้อมเพย์/บัญชีธนาคาร
+        </Link>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {finance && (
+          <>
+            <Stat label="ยอดขายวันนี้" value={formatBaht(finance.summary.today)} sub={`${finance.summary.todayOrders} ออเดอร์`} />
+            <Stat label="ยอดขายเดือนนี้" value={formatBaht(finance.summary.month)} sub={`${finance.summary.monthOrders} ออเดอร์`} />
+          </>
+        )}
+        {counts && (
+          <>
+            <Stat label="รอตรวจสลิป" value={String(counts.reviewing)} sub="แตะเพื่อตรวจ" to="/admin/orders?status=reviewing" />
+            <Stat label="รอชำระเงิน" value={String(counts.pending)} to="/admin/orders?status=pending" />
+          </>
+        )}
+      </div>
+
+      {finance && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-sm">
+              {[["daily", "30 วันล่าสุด"], ["monthly", "12 เดือน"]].map(([k, l]) => (
+                <Link key={k} to={withParam("range", k)} preventScrollReset replace
+                  className={`rounded-lg px-3 py-1.5 ${range === k ? "bg-brand-600 font-semibold text-white" : "text-slate-600"}`}>{l}</Link>
+              ))}
+            </div>
+            <a href="/admin/export/orders.csv" className="btn-outline min-h-9 text-xs" download><Icon name="download" className="h-4 w-4" /> ส่งออกออเดอร์ (CSV)</a>
+          </div>
+          <BarChart
+            title={range === "monthly" ? "ยอดขายรายเดือน" : "ยอดขายรายวัน"}
+            bars={finance.series.map((p) => ({ key: p.key, label: p.label, value: p.total, detail: `${p.orders} ออเดอร์` }))}
+            format={formatBaht}
+            compact={compactBaht}
+          />
+        </section>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {finance && (
+          <section className="card p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="font-semibold">สินค้าขายดี</h2>
+              <Form onChange={(e) => submit(e.currentTarget, { preventScrollReset: true, replace: true })}>
+                {range !== "daily" && <input type="hidden" name="range" value={range} />}
+                <select name="month" defaultValue={month} className="input min-h-9 w-auto py-1" aria-label="เลือกเดือน">
+                  {finance.months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+                </select>
+              </Form>
+            </div>
+            {finance.top.length === 0 && <p className="text-sm text-slate-500">ยังไม่มียอดขายในเดือนนี้</p>}
+            <ol className="space-y-3 text-sm">
+              {finance.top.map((t, i) => (
+                <li key={t.id}>
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 text-right text-xs font-bold text-slate-500">{i + 1}</span>
+                    <span className="flex-1 truncate">{t.name}</span>
+                    <span className="tabular-nums text-slate-500">{t.qty} ชิ้น</span>
+                    <span className="w-20 text-right font-semibold tabular-nums">{formatBaht(t.revenue)}</span>
+                  </div>
+                  <div className="ml-7 mt-1 h-1.5 rounded-full bg-slate-100">
+                    <div className="h-full rounded-full bg-brand-600" style={{ width: `${(t.qty / maxQty) * 100}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        {lowStock && (
+          <section className="card p-4">
+            <h2 className="mb-3 font-semibold">สต็อกใกล้หมด</h2>
+            {lowStock.length === 0 && <p className="text-sm text-slate-500">สต็อกเพียงพอทุกรายการ</p>}
+            <ul className="space-y-2 text-sm">
+              {lowStock.map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-2">
+                  <span className="truncate">{p.name}</span>
+                  <Link to={`/admin/products/${p.id}/stock`} className={`badge ${p.stock === 0 ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"}`}>
+                    เหลือ {p.stock} · เติม
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+      {!finance && !counts && !lowStock && <p className="text-slate-500">ยินดีต้อนรับ — คุณยังไม่มีสิทธิ์ดูข้อมูลส่วนใด ติดต่อ Master เพื่อขอสิทธิ์</p>}
+    </div>
+  );
+}
