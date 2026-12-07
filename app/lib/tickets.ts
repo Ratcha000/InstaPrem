@@ -27,6 +27,8 @@ export type TicketResolution = keyof typeof TICKET_RESOLUTION;
 
 export const MAX_TICKET_IMAGES = 3;
 export const MAX_TICKET_BODY = 2000;
+/** แจ้งปัญหาพร้อมกันได้สูงสุดกี่ชิ้นต่อครั้ง */
+export const MAX_BULK_ITEMS = 20;
 
 export function isTicketTopic(v: unknown): v is TicketTopic {
   return typeof v === "string" && Object.hasOwn(TICKET_TOPICS, v);

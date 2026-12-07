@@ -112,3 +112,57 @@ export async function salesSummary() {
     .first<{ today: number; todayOrders: number; month: number; monthOrders: number }>();
   return row!;
 }
+
+/* ------------------------------ ลูกค้า ------------------------------ */
+
+/** สรุปการซื้อของลูกค้า 1 คน (นับเฉพาะออเดอร์ที่ชำระแล้ว) */
+export async function customerStats(customerId: number) {
+  const db = rawDb();
+  const [summary, top] = await Promise.all([
+    db
+      .prepare(
+        `SELECT COUNT(*) AS orders, COALESCE(SUM(o.total), 0) AS spent, MIN(o.paid_at) AS firstAt, MAX(o.paid_at) AS lastAt,
+                COALESCE((SELECT SUM(oi.qty) FROM order_items oi JOIN orders o2 ON o2.id = oi.order_id
+                          WHERE o2.customer_id = ?1 AND o2.status = 'paid'), 0) AS items
+         FROM orders o WHERE o.customer_id = ?1 AND o.status = 'paid'`,
+      )
+      .bind(customerId)
+      .first<{ orders: number; spent: number; firstAt: number | null; lastAt: number | null; items: number }>(),
+    db
+      .prepare(
+        `SELECT oi.product_id AS id, MAX(oi.product_name) AS name, SUM(oi.qty) AS qty, SUM(oi.qty * oi.unit_price) AS revenue,
+                COUNT(DISTINCT o.id) AS times, MAX(o.paid_at) AS lastAt
+         FROM order_items oi JOIN orders o ON o.id = oi.order_id
+         WHERE o.customer_id = ? AND o.status = 'paid'
+         GROUP BY oi.product_id ORDER BY qty DESC, revenue DESC LIMIT 10`,
+      )
+      .bind(customerId)
+      .all<{ id: number; name: string; qty: number; revenue: number; times: number; lastAt: number }>()
+      .then((r) => r.results),
+  ]);
+  const s = summary ?? { orders: 0, spent: 0, firstAt: null, lastAt: null, items: 0 };
+  return { ...s, avgOrder: s.orders ? Math.round(s.spent / s.orders) : 0, top };
+}
+
+/** ลูกค้าที่ซื้อมากสุดในเดือน (ตามยอดเงิน) พร้อมสินค้าที่ซื้อบ่อยสุดของแต่ละคน */
+export async function topCustomers(ym: string, limit = 10) {
+  const range = monthRange(ym);
+  if (!range) return [];
+  const { results } = await rawDb()
+    .prepare(
+      `WITH m AS (
+         SELECT o.id, o.customer_id, o.total FROM orders o
+         WHERE o.status = 'paid' AND o.customer_id IS NOT NULL AND o.paid_at >= ?1 AND o.paid_at < ?2
+       )
+       SELECT c.id, c.name, c.email, c.avatar_url AS avatarUrl,
+              COUNT(m.id) AS orders, SUM(m.total) AS spent,
+              (SELECT SUM(oi.qty) FROM order_items oi JOIN m m2 ON m2.id = oi.order_id WHERE m2.customer_id = c.id) AS items,
+              (SELECT oi.product_name FROM order_items oi JOIN m m3 ON m3.id = oi.order_id WHERE m3.customer_id = c.id
+               GROUP BY oi.product_id ORDER BY SUM(oi.qty) DESC, MAX(oi.id) DESC LIMIT 1) AS favorite
+       FROM m JOIN customers c ON c.id = m.customer_id
+       GROUP BY c.id ORDER BY spent DESC, orders DESC LIMIT ?3`,
+    )
+    .bind(range[0], range[1], limit)
+    .all<{ id: number; name: string; email: string; avatarUrl: string | null; orders: number; spent: number; items: number; favorite: string | null }>();
+  return results;
+}

@@ -1,50 +1,56 @@
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
-import { randomDigits, sha256 } from "./crypto.server";
-import { otpEmail, sendEmail } from "./email.server";
-import { getSettings } from "./settings.server";
+import { randomToken, sha256 } from "./crypto.server";
 
-const OTP_TTL = 10 * 60_000;
-type OtpPurpose = "verify" | "reset";
+/**
+ * บัญชีลูกค้า — ไม่ส่งอีเมลเลย (ไม่ต้องใช้บริการส่งอีเมล)
+ * - สมัครด้วยอีเมล/รหัสผ่าน: ใช้ได้ทันที แต่ถือว่า "ยังไม่ยืนยันอีเมล" (emailVerifiedAt = null)
+ * - เข้าด้วย Google: Google ยืนยันอีเมลให้แล้ว → emailVerifiedAt มีค่า
+ */
 
 export function cleanName(input: unknown): string {
   return String(input ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
 }
 
-/** ส่ง OTP 6 หลักไปที่อีเมล */
-export async function issueOtp(email: string, purpose: OtpPurpose) {
-  const code = randomDigits(6);
-  await getDb()
-    .insert(schema.emailOtps)
-    .values({ email, purpose, codeHash: await sha256(`${purpose}:${email}:${code}`), expiresAt: Date.now() + OTP_TTL });
-  const settings = await getSettings();
-  await sendEmail(otpEmail(settings.shopName, email, code, purpose === "verify" ? "ยืนยันอีเมลสำหรับสมัครสมาชิก" : "ตั้งรหัสผ่านใหม่"));
+/* ---------- ลิงก์ตั้งรหัสผ่านใหม่ (แอดมินสร้าง แล้วส่งให้ลูกค้าทาง LINE/Facebook เอง) ---------- */
+
+const RESET_TTL = 24 * 3600_000;
+const resetHash = (token: string) => sha256(`reset-link:${token}`);
+
+/** สร้างลิงก์ใช้ได้ครั้งเดียว อายุ 24 ชม. (ลิงก์เก่าที่ยังไม่ใช้จะถูกยกเลิก) */
+export async function createResetToken(email: string): Promise<string> {
+  const token = randomToken(32);
+  const db = getDb();
+  await db
+    .update(schema.emailOtps)
+    .set({ usedAt: Date.now() })
+    .where(and(eq(schema.emailOtps.email, email), eq(schema.emailOtps.purpose, "reset"), isNull(schema.emailOtps.usedAt)));
+  await db.insert(schema.emailOtps).values({ email, purpose: "reset", codeHash: await resetHash(token), expiresAt: Date.now() + RESET_TTL });
+  return token;
 }
 
-/** ตรวจ OTP ล่าสุดของอีเมลนั้น (ผิดได้ไม่เกิน 5 ครั้งต่อรหัส) · ถูกต้อง = ใช้แล้วทิ้ง */
-export async function consumeOtp(email: string, purpose: OtpPurpose, input: unknown): Promise<boolean> {
-  const code = String(input ?? "").replace(/\D/g, "");
-  const db = getDb();
-  const [otp] = await db
-    .select()
+/** ลิงก์ยังใช้ได้ → คืนบัญชีลูกค้า (ยังไม่ใช้ลิงก์) */
+export async function findResetToken(token: string) {
+  if (!/^[\w-]{20,}$/.test(token)) return null;
+  const [row] = await getDb()
+    .select({ otpId: schema.emailOtps.id, email: schema.emailOtps.email })
     .from(schema.emailOtps)
     .where(
       and(
-        eq(schema.emailOtps.email, email),
-        eq(schema.emailOtps.purpose, purpose),
+        eq(schema.emailOtps.codeHash, await resetHash(token)),
+        eq(schema.emailOtps.purpose, "reset"),
         isNull(schema.emailOtps.usedAt),
         gt(schema.emailOtps.expiresAt, Date.now()),
       ),
     )
-    .orderBy(desc(schema.emailOtps.id))
     .limit(1);
-  if (!otp) return false;
-  if (otp.attempts >= 5 || otp.codeHash !== (await sha256(`${purpose}:${email}:${code}`))) {
-    await db.update(schema.emailOtps).set({ attempts: otp.attempts + 1 }).where(eq(schema.emailOtps.id, otp.id));
-    return false;
-  }
-  await db.update(schema.emailOtps).set({ usedAt: Date.now() }).where(eq(schema.emailOtps.id, otp.id));
-  return true;
+  if (!row) return null;
+  const customer = await findCustomerByEmail(row.email);
+  return customer?.isActive ? { otpId: row.otpId, customer } : null;
+}
+
+export async function markResetTokenUsed(otpId: number) {
+  await getDb().update(schema.emailOtps).set({ usedAt: Date.now() }).where(eq(schema.emailOtps.id, otpId));
 }
 
 export async function findCustomerByEmail(email: string) {
@@ -52,20 +58,12 @@ export async function findCustomerByEmail(email: string) {
   return row ?? null;
 }
 
-/** ผูกออเดอร์เก่า (ซื้อก่อนมีบัญชี) ที่ใช้อีเมลเดียวกัน — เรียกเฉพาะเมื่อยืนยันแล้วว่าเป็นเจ้าของอีเมล */
+/** ผูกออเดอร์เก่า (ซื้อก่อนมีบัญชี) ที่ใช้อีเมลเดียวกัน — เรียกเฉพาะเมื่อ Google ยืนยันแล้วว่าเป็นเจ้าของอีเมล */
 export async function linkOrdersByEmail(customerId: number, email: string) {
   await getDb()
     .update(schema.orders)
     .set({ customerId })
     .where(and(eq(schema.orders.email, email), isNull(schema.orders.customerId)));
-}
-
-export async function markEmailVerified(customerId: number, email: string) {
-  await getDb()
-    .update(schema.customers)
-    .set({ emailVerifiedAt: Date.now() })
-    .where(and(eq(schema.customers.id, customerId), isNull(schema.customers.emailVerifiedAt)));
-  await linkOrdersByEmail(customerId, email);
 }
 
 export type GoogleProfile = { sub: string; email: string; name: string; picture: string | null };
@@ -74,7 +72,8 @@ export type GoogleProfile = { sub: string; email: string; name: string; picture:
  * หา/สร้างบัญชีจากข้อมูล Google (อีเมลยืนยันโดย Google แล้ว)
  * 1) เคยผูก Google นี้ไว้ → ใช้บัญชีนั้น
  * 2) มีบัญชีอีเมลเดียวกัน → ผูก Google เข้าไป · ถ้าบัญชีนั้นยังไม่ยืนยันอีเมล จะล้างรหัสผ่านทิ้ง
- *    (กันกรณีคนอื่นสมัครด้วยอีเมลเราไว้ก่อนแล้วรอเรายืนยันให้)
+ *    (สมัครด้วยรหัสผ่านไม่ต้องยืนยันอีเมล คนอื่นจึงอาจสมัครด้วยอีเมลเราไว้ก่อน → เจ้าของจริงที่เข้าด้วย Google
+ *    จะได้บัญชีคืน และรหัสของคนนั้นใช้ไม่ได้อีก · เจ้าของจริงตั้งรหัสใหม่ได้ในหน้าตั้งค่า)
  * 3) ไม่มี → สร้างใหม่
  */
 export async function upsertGoogleCustomer(g: GoogleProfile) {

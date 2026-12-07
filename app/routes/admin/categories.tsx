@@ -143,7 +143,7 @@ export default function Categories({ loaderData, actionData }: Route.ComponentPr
         <Form method="post" encType="multipart/form-data" className="card space-y-3 p-4" key={`c-${okKey}`}>
           <h2 className="font-semibold">เพิ่มแอปอื่น</h2>
           <input name="name" required placeholder="ชื่อแอป เช่น Netflix" className="input" />
-          <ImageInput name="logo" maxSize={256} />
+          <ImageInput name="logo" maxSize={256} aspect={1} rounded />
           <button name="intent" value="create" className="btn-primary w-full" disabled={busy}>เพิ่ม</button>
         </Form>
       )}
@@ -175,7 +175,7 @@ export default function Categories({ loaderData, actionData }: Route.ComponentPr
                   <div className="mt-3 space-y-3">
                     <input name="name" defaultValue={c.name} required className="input" aria-label="ชื่อ" />
                     <input name="slug" defaultValue={c.slug} className="input text-xs" aria-label="ชื่อลิงก์ (slug)" />
-                    <ImageInput name="logo" current={c.icon?.startsWith("categories/") ? imgUrl(c.icon) : null} maxSize={256} />
+                    <ImageInput name="logo" current={c.icon?.startsWith("categories/") ? imgUrl(c.icon) : null} maxSize={256} aspect={1} rounded />
                     <div className="flex flex-wrap gap-4 text-sm">
                       <label className="flex items-center gap-2"><input type="checkbox" name="isActive" defaultChecked={c.isActive} className="h-4 w-4 accent-brand-600" /> แสดงหน้าร้าน</label>
                       {c.icon?.startsWith("categories/") && <label className="flex items-center gap-2"><input type="checkbox" name="removeLogo" className="h-4 w-4 accent-brand-600" /> ลบโลโก้</label>}

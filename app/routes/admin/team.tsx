@@ -5,9 +5,7 @@ import { and, asc, eq, ne } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { audit } from "~/lib/audit.server";
 import { createInvite, destroyAllAdminSessions, normalizeEmail, requireAdmin } from "~/lib/auth.server";
-import { adminInviteEmail, sendEmail } from "~/lib/email.server";
 import { ACTION_LABEL, PERMISSION_GROUPS, normalizePermissions, parsePermissions, type Permission } from "~/lib/permissions";
-import { getSettings } from "~/lib/settings.server";
 import { Alert, CopyButton, formatDate } from "~/components/ui";
 import { Icon } from "~/components/icons";
 
@@ -57,10 +55,8 @@ export async function action({ request }: Route.ActionArgs) {
       .values({ email, role, passwordHash: "", permissions: JSON.stringify(perms) })
       .returning();
     const link = `${origin}/admin/invite/${await createInvite(created.id)}`;
-    const { shopName } = await getSettings();
-    await sendEmail(adminInviteEmail(shopName, email, link));
     await audit(me, request, { action: "create", entity: "admin", entityId: created.id, summary: `เพิ่มทีมงาน ${email} (${role})`, after: { email, role, permissions: perms } });
-    return { ok: `ส่งคำเชิญไปที่ ${email} แล้ว`, link } as Result;
+    return { ok: `เพิ่ม ${email} แล้ว — คัดลอกลิงก์ด้านล่างส่งให้ทีมงานเพื่อตั้งรหัสผ่าน`, link } as Result;
   }
 
   const id = Number(form.get("id"));
@@ -97,10 +93,8 @@ export async function action({ request }: Route.ActionArgs) {
       await db.update(schema.admins).set({ passwordHash: "", totpEnabled: false, totpSecret: null, totpLastStep: null }).where(eq(schema.admins.id, id));
       await destroyAllAdminSessions(id);
       const link = `${origin}/admin/invite/${await createInvite(id)}`;
-      const { shopName } = await getSettings();
-      await sendEmail(adminInviteEmail(shopName, target.email, link, true));
       await audit(me, request, { action: "reset", entity: "admin", entityId: id, summary: `รีเซ็ตรหัสผ่าน/2FA ของ ${target.email}` });
-      return { ok: `ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่ ${target.email} แล้ว`, link } as Result;
+      return { ok: `รีเซ็ตแล้ว — คัดลอกลิงก์ด้านล่างส่งให้ ${target.email} เพื่อตั้งรหัสผ่านใหม่`, link } as Result;
     }
     case "delete": {
       if (isSelf) return data<Result>({ error: "ลบบัญชีตัวเองไม่ได้" }, { status: 400 });
@@ -214,7 +208,7 @@ export default function Team({ loaderData, actionData }: Route.ComponentProps) {
               <CopyButton value={actionData.link} />
             </div>
           )}
-          {actionData.link && <div className="mt-1 text-xs">ส่งลิงก์นี้ให้ทีมงานเองได้ หากอีเมลไม่ถึง (ใช้ได้ 72 ชม.)</div>}
+          {actionData.link && <div className="mt-1 text-xs">ส่งลิงก์นี้ให้ทีมงานทาง LINE หรือช่องทางอื่น (ใช้ได้ 72 ชม. · ใครมีลิงก์ก็ตั้งรหัสได้ อย่าโพสต์ที่สาธารณะ)</div>}
         </Alert>
       )}
 

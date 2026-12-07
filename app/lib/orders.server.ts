@@ -2,7 +2,6 @@ import { env, waitUntil } from "cloudflare:workers";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { decryptJson, randomCode, randomToken } from "./crypto.server";
-import { orderPaidEmail, sendEmail } from "./email.server";
 import { formatBaht } from "./money";
 import { notifyAdmin } from "./notify.server";
 import { getSettings } from "./settings.server";
@@ -208,7 +207,7 @@ async function ensureReserved(orderId: number): Promise<{ ok: true } | { ok: fal
 }
 
 /** ทำเครื่องหมายว่าชำระแล้ว + ส่งมอบสต็อก (idempotent) */
-export async function markPaid(orderId: number, origin: string) {
+export async function markPaid(orderId: number) {
   const reserved = await ensureReserved(orderId);
   if (!reserved.ok) {
     await getDb()
@@ -232,15 +231,9 @@ export async function markPaid(orderId: number, origin: string) {
     ).bind(orderId, now),
   ]);
   if ((res[2].meta.changes ?? 0) > 0) {
+    // ลูกค้าเห็นรหัสทันทีในหน้าออเดอร์ และดูย้อนหลังได้ใน "บัญชีของฉัน" (ไม่ส่งอีเมล)
     const [order] = await getDb().select().from(schema.orders).where(eq(schema.orders.id, orderId));
-    const settings = await getSettings();
-    const url = `${origin}/order/${order.token}`;
-    waitUntil(
-      Promise.allSettled([
-        sendEmail(orderPaidEmail(settings.shopName, order.email, order.code, url)),
-        notifyAdmin(`[ขายได้] ${order.code} ${formatBaht(order.total)} (${order.email})`),
-      ]),
-    );
+    waitUntil(notifyAdmin(`[ขายได้] ${order.code} ${formatBaht(order.total)} (${order.email})`));
   }
   return true;
 }
@@ -262,7 +255,6 @@ export type SlipSubmitResult =
 export async function submitSlip(
   order: typeof schema.orders.$inferSelect,
   file: File,
-  origin: string,
 ): Promise<SlipSubmitResult> {
   const db = getDb();
   const settings = await getSettings();
@@ -296,10 +288,10 @@ export async function submitSlip(
   }
 
   if (check.result === "passed") {
-    const ok = await markPaid(order.id, origin);
+    const ok = await markPaid(order.id);
     return ok
       ? { status: "paid" }
-      : { status: "reviewing", message: "ได้รับเงินแล้ว แต่สินค้าหมดชั่วคราว ร้านจะติดต่อกลับทางอีเมล" };
+      : { status: "reviewing", message: "ได้รับเงินแล้ว แต่สินค้าหมดชั่วคราว ร้านจะติดต่อกลับโดยเร็ว" };
   }
   if (check.result === "failed") {
     return { status: "failed", message: check.reason };
@@ -321,13 +313,19 @@ export async function getDelivery(orderId: number) {
       productName: schema.products.name,
       screenInfo: schema.products.screenInfo,
       durationDays: schema.products.durationDays,
+      categoryName: schema.categories.name,
     })
     .from(schema.stockItems)
     .innerJoin(schema.products, eq(schema.products.id, schema.stockItems.productId))
+    .leftJoin(schema.categories, eq(schema.categories.id, schema.products.categoryId))
     .where(and(eq(schema.stockItems.orderId, orderId), eq(schema.stockItems.status, "sold")))
-    .orderBy(schema.stockItems.id);
+    .orderBy(schema.categories.sortOrder, schema.stockItems.id);
   return Promise.all(
-    rows.map(async ({ payload, ...r }) => ({ ...r, credential: await decryptJson<Credential>(payload) })),
+    rows.map(async ({ payload, categoryName, ...r }) => ({
+      ...r,
+      categoryName: categoryName ?? "อื่น ๆ",
+      credential: await decryptJson<Credential>(payload),
+    })),
   );
 }
 

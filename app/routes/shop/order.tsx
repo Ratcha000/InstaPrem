@@ -11,9 +11,13 @@ import { getDelivery, getOrderByToken, submitSlip } from "~/lib/orders.server";
 import { promptPayPayload } from "~/lib/promptpay";
 import { rateLimit } from "~/lib/rate-limit.server";
 import { getSettings } from "~/lib/settings.server";
-import { Alert, CopyButton, Countdown, StatusBadge, formatDate } from "~/components/ui";
+import { Alert, CopyButton, Countdown, StatusBadge, TicketStatusBadge, formatDate } from "~/components/ui";
+import { TICKET_RESOLUTION, isClosed } from "~/lib/tickets";
+import { latestTicketsForOrder } from "~/lib/tickets.server";
 import { Steps } from "./checkout";
 import { Icon } from "~/components/icons";
+import { CredentialList } from "~/components/credential";
+import { credentialText } from "~/lib/credential-text";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   const found = await getOrderByToken(params.token);
@@ -36,7 +40,17 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   };
 
   if (order.status === "paid") {
-    return { ...base, delivery: await getDelivery(order.id), payment: null, lastError: null };
+    const [delivery, tickets] = await Promise.all([
+      getDelivery(order.id),
+      base.isOwner && customer ? latestTicketsForOrder(customer.id, order.id) : null,
+    ]);
+    return {
+      ...base,
+      token: order.token,
+      delivery: delivery.map((d) => ({ ...d, ticket: tickets?.get(d.id) ?? null })),
+      payment: null,
+      lastError: null,
+    };
   }
 
   const s = await getSettings();
@@ -77,7 +91,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   const form = await request.formData();
   const file = form.get("slip");
   if (!(file instanceof File) || !file.size) return { status: "failed" as const, message: "กรุณาเลือกรูปสลิป" };
-  return submitSlip(order, file, new URL(request.url).origin);
+  return submitSlip(order, file);
 }
 
 export default function OrderPage({ loaderData, actionData }: Route.ComponentProps) {
@@ -108,7 +122,7 @@ export default function OrderPage({ loaderData, actionData }: Route.ComponentPro
         <StatusBadge status={order.status} />
       </div>
 
-      {order.status === "paid" && delivery && <Delivery delivery={delivery} reportable={isOwner} />}
+      {order.status === "paid" && delivery && <Delivery delivery={delivery} reportable={isOwner} token={loaderData.token ?? ""} />}
       {order.status === "pending" && payment && (
         <Payment order={order} payment={payment} error={actionData?.status === "failed" ? actionData.message : lastError} />
       )}
@@ -231,67 +245,90 @@ function SlipForm({ error, again = false }: { error: string | null; again?: bool
   );
 }
 
-function Delivery({ delivery, reportable }: { delivery: NonNullable<LoaderData["delivery"]>; reportable: boolean }) {
-  const all = delivery
-    .map((d, i) =>
-      [
-        `#${i + 1} ${d.productName}`,
-        d.credential.email && `อีเมล: ${d.credential.email}`,
-        d.credential.password && `รหัสผ่าน: ${d.credential.password}`,
-        d.credential.profile && `จอ/โปรไฟล์: ${d.credential.profile}`,
-        d.credential.pin && `PIN: ${d.credential.pin}`,
-        d.expiresAt && `หมดอายุ: ${formatDate(d.expiresAt)}`,
-        d.credential.note && `หมายเหตุ: ${d.credential.note}`,
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    )
-    .join("\n\n");
+type DeliveryItem = NonNullable<LoaderData["delivery"]>[number];
+
+function Delivery({ delivery, reportable, token }: { delivery: NonNullable<LoaderData["delivery"]>; reportable: boolean; token: string }) {
+  const all = credentialText(delivery);
+
+  // จัดกลุ่มตามหมวด (ลำดับเลข # นับต่อเนื่องทั้งออเดอร์ ให้ตรงกับไฟล์ที่คัดลอก)
+  const groups: { category: string; items: { d: DeliveryItem; no: number }[] }[] = [];
+  delivery.forEach((d, i) => {
+    let g = groups.find((x) => x.category === d.categoryName);
+    if (!g) groups.push((g = { category: d.categoryName, items: [] }));
+    g.items.push({ d, no: i + 1 });
+  });
+  const problems = delivery.filter((d) => d.ticket && !isClosed(d.ticket.status)).length;
 
   return (
     <div className="space-y-4">
       <Alert kind="success"><b>ชำระเงินสำเร็จ</b> นี่คือข้อมูลสำหรับเข้าใช้งาน กรุณาอย่าเปลี่ยนรหัสผ่านหรือข้อมูลบัญชี</Alert>
-      {delivery.map((d, i) => (
-        <div key={d.id} className="card overflow-hidden">
-          <div className="flex items-center justify-between bg-brand-50 px-4 py-2">
-            <span className="font-semibold text-brand-900">#{i + 1} {d.productName}</span>
-            {d.expiresAt && <span className="text-xs text-slate-600">หมดอายุ {formatDate(d.expiresAt)}</span>}
+
+      {delivery.length > 0 && (
+        <div className="card space-y-3 p-4">
+          <div className="text-sm">
+            ได้รับทั้งหมด <b>{delivery.length} ชิ้น</b>
+            {groups.length > 1 && <> ใน <b>{groups.length} หมวด</b> ({groups.map((g) => `${g.category} ${g.items.length}`).join(" · ")})</>}
+            {problems > 0 && <span className="ml-1 font-semibold text-amber-700">· กำลังแจ้งปัญหา {problems} ชิ้น</span>}
           </div>
-          <dl className="divide-y divide-slate-100">
-            <Field label="อีเมล / ชื่อผู้ใช้" value={d.credential.email} />
-            <Field label="รหัสผ่าน" value={d.credential.password} />
-            <Field label="จอ / โปรไฟล์" value={d.credential.profile ?? d.screenInfo ?? undefined} />
-            <Field label="PIN" value={d.credential.pin} />
-            <Field label="วันหมดอายุ" value={d.expiresAt ? formatDate(d.expiresAt) : undefined} copy={false} />
-            {d.credential.note && (
-              <div className="px-4 py-3 text-sm">
-                <dt className="text-slate-500">หมายเหตุ</dt>
-                <dd className="whitespace-pre-line">{d.credential.note}</dd>
-              </div>
-            )}
-          </dl>
-          {reportable && (
-            <Link to={`/account/tickets/new?item=${d.id}`} className="flex items-center justify-center gap-2 border-t border-slate-100 py-2.5 text-sm text-rose-600 hover:bg-rose-50">
-              <Icon name="alert" className="h-4 w-4" /> ใช้งานไม่ได้? แจ้งปัญหา
-            </Link>
-          )}
+          <div className="grid gap-2 sm:grid-cols-2">
+            <a href={`/order/${token}/export`} download className="btn-primary min-h-11 text-sm">
+              <Icon name="download" className="h-4 w-4" /> ดาวน์โหลด Excel (แยกชีตตามหมวด)
+            </a>
+            <CopyButton value={all} label="คัดลอกทั้งหมด" className="min-h-11 text-sm" />
+          </div>
         </div>
+      )}
+
+      {groups.map((g) => (
+        <section key={g.category} className="space-y-3">
+          {groups.length > 1 && (
+            <h2 className="flex items-center gap-2 pt-2 font-semibold text-slate-700">
+              {g.category} <span className="badge bg-slate-100 text-slate-600">{g.items.length} ชิ้น</span>
+            </h2>
+          )}
+          {g.items.map(({ d, no }) => (
+            <DeliveryCard key={d.id} d={d} no={no} reportable={reportable} />
+          ))}
+        </section>
       ))}
-      {delivery.length > 0 && <CopyButton value={all} label="คัดลอกทั้งหมด" className="w-full min-h-11 text-sm" />}
       {delivery.length === 0 && <Alert kind="warn">กำลังเตรียมสินค้า กรุณาติดต่อร้านพร้อมเลขคำสั่งซื้อ</Alert>}
     </div>
   );
 }
 
-function Field({ label, value, copy = true }: { label: string; value?: string; copy?: boolean }) {
-  if (!value) return null;
+function DeliveryCard({ d, no, reportable }: { d: DeliveryItem; no: number; reportable: boolean }) {
+  const t = d.ticket;
+  const open = t && !isClosed(t.status);
   return (
-    <div className="flex items-center gap-3 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <dt className="text-xs text-slate-500">{label}</dt>
-        <dd className="break-all font-mono text-base font-semibold">{value}</dd>
+    <div className={`card overflow-hidden ${open ? "border-amber-300 ring-1 ring-amber-200" : ""}`}>
+      <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2 ${open ? "bg-amber-50" : "bg-brand-50"}`}>
+        <span className="font-semibold text-brand-900">#{no} {d.productName}</span>
+        <span className="flex items-center gap-2">
+          {t && <TicketStatusBadge status={t.status} />}
+          {d.expiresAt && <span className="text-xs text-slate-600">หมดอายุ {formatDate(d.expiresAt)}</span>}
+        </span>
       </div>
-      {copy && <CopyButton value={value} />}
+      <CredentialList credential={d.credential} screenInfo={d.screenInfo} expiresAt={d.expiresAt} />
+      {reportable &&
+        (open ? (
+          <Link to={`/account/tickets/${t.code}`} className="flex items-center justify-center gap-2 border-t border-amber-200 bg-amber-50 py-2.5 text-sm font-medium text-amber-800 hover:bg-amber-100">
+            <Icon name="alert" className="h-4 w-4" /> กำลังแจ้งปัญหา ({t.code}) — ดูความคืบหน้า
+            {t.customerUnread && <span className="h-2 w-2 rounded-full bg-rose-500" aria-label="มีอัปเดตใหม่" />}
+          </Link>
+        ) : (
+          <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-4 py-2.5 text-sm">
+            {t ? (
+              <Link to={`/account/tickets/${t.code}`} className="text-slate-500 hover:text-brand-700">
+                แจ้งปัญหาแล้ว: {t.resolution ? TICKET_RESOLUTION[t.resolution] : "ปิดเรื่อง"}
+              </Link>
+            ) : (
+              <span />
+            )}
+            <Link to={`/account/tickets/new?item=${d.id}`} className="flex items-center gap-1 text-rose-600 hover:underline">
+              <Icon name="alert" className="h-4 w-4" /> {t ? "แจ้งปัญหาอีกครั้ง" : "ใช้งานไม่ได้? แจ้งปัญหา"}
+            </Link>
+          </div>
+        ))}
     </div>
   );
 }

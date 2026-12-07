@@ -17,6 +17,7 @@ export default [
     route("login", "routes/account/login.tsx"),
     route("register", "routes/account/register.tsx"),
     route("forgot", "routes/account/forgot.tsx"),
+    route("reset/:token", "routes/account/reset.tsx"),
     ...prefix("account", [
       layout("routes/account/layout.tsx", [
         index("routes/account/home.tsx"),
@@ -27,7 +28,10 @@ export default [
       ]),
     ]),
   ]),
+  route("order/:token/export", "routes/shop/order-export.ts"),
   route("logout", "routes/account/logout.ts"),
+  route("account/items/:id", "routes/account/item.ts"),
+  route("account/copy", "routes/account/copy.ts"),
   route("auth/google", "routes/auth/google.ts"),
   route("auth/google/callback", "routes/auth/google-callback.ts"),
   route("ticket-img/*", "routes/ticket-img.ts"),

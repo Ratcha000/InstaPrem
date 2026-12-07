@@ -10,10 +10,12 @@ import { formatBaht, parseBaht } from "~/lib/money";
 import type { Credential } from "~/lib/orders.server";
 import { can } from "~/lib/permissions";
 import { MAX_TICKET_BODY, MAX_TICKET_IMAGES, TICKET_RESOLUTION, TICKET_TOPICS, isClosed, isTicketResolution } from "~/lib/tickets";
-import { adminReply, cleanBody, closeTicket, imagesFromForm, replacementCredential, ticketMessages } from "~/lib/tickets.server";
+import { adminReply, cleanBody, closeTicket, imagesFromForm, otherTicketsForItem, replacementCredential, ticketMessages } from "~/lib/tickets.server";
 import { Alert, TicketStatusBadge, formatDate } from "~/components/ui";
 import { MultiImageInput } from "~/components/image-input";
 import { TicketThread } from "~/components/ticket-thread";
+
+const STOCK_STATUS: Record<string, string> = { sold: "ส่งมอบแล้ว", disabled: "ปิดใช้แล้ว", available: "ว่าง", reserved: "จองอยู่" };
 
 async function loadTicket(id: number) {
   const [ticket] = await getDb().select().from(schema.tickets).where(eq(schema.tickets.id, id));
@@ -51,6 +53,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     messages,
     item: item ? { status: item.status, expiresAt: item.expiresAt, label: item.label, credential } : null,
     replacement: canEdit ? await replacementCredential(ticket) : null,
+    history: await otherTicketsForItem(ticket),
   };
 }
 
@@ -59,7 +62,6 @@ export async function action({ request, params }: Route.ActionArgs) {
   const ticket = await loadTicket(Number(params.id));
   const form = await request.formData();
   const intent = form.get("intent");
-  const origin = new URL(request.url).origin;
   const note = cleanBody(form.get("note"));
   const log = (action: string, summary: string, after?: unknown) =>
     audit(admin, request, { action, entity: "ticket", entityId: ticket.id, summary, before: { status: ticket.status }, after });
@@ -69,7 +71,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!body) return data({ error: "กรุณาพิมพ์ข้อความ" }, { status: 400 });
     const imgs = imagesFromForm(form);
     if ("error" in imgs) return data({ error: imgs.error }, { status: 400 });
-    const res = await adminReply(ticket, admin, body, imgs.files, origin);
+    const res = await adminReply(ticket, admin, body, imgs.files);
     if ("ok" in res) await log("reply", `ตอบเรื่อง ${ticket.code}`, { status: "in_progress" });
     return res;
   }
@@ -83,7 +85,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       if (!refund) return data({ error: "กรุณากรอกยอดเงินที่คืน" }, { status: 400 });
     }
     if (resolution === "rejected" && !note) return data({ error: "กรุณาระบุเหตุผลให้ลูกค้าทราบ" }, { status: 400 });
-    const res = await closeTicket(ticket, admin, resolution, note, refund, origin);
+    const res = await closeTicket(ticket, admin, resolution, note, refund);
     if ("ok" in res) await log("close", `ปิดเรื่อง ${ticket.code}: ${TICKET_RESOLUTION[resolution]}`, { resolution, refundAmount: refund });
     return res;
   }
@@ -92,7 +94,8 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function AdminTicket({ loaderData, actionData }: Route.ComponentProps) {
-  const { ticket, customer, order, messages, item, replacement, canEdit } = loaderData;
+  const { ticket, customer, order, messages, item, replacement, canEdit, history } = loaderData;
+  const earlier = history.filter((h) => h.id < ticket.id);
   const busy = useNavigation().state === "submitting";
   const closed = isClosed(ticket.status);
   const [resolution, setResolution] = useState("fixed");
@@ -103,6 +106,7 @@ export default function AdminTicket({ loaderData, actionData }: Route.ComponentP
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-xl font-bold">{ticket.code}</h1>
         <TicketStatusBadge status={ticket.status} />
+        {earlier.length > 0 && <span className="badge bg-rose-100 text-rose-700">แจ้งซ้ำครั้งที่ {earlier.length + 1}</span>}
       </div>
       {actionData && "ok" in actionData && <Alert kind="success">{actionData.ok}</Alert>}
       {actionData && "error" in actionData && <Alert kind="error">{actionData.error}</Alert>}
@@ -115,7 +119,7 @@ export default function AdminTicket({ loaderData, actionData }: Route.ComponentP
               <h2 className="font-semibold">ตอบกลับลูกค้า</h2>
               <textarea name="body" rows={3} required maxLength={MAX_TICKET_BODY} placeholder="พิมพ์ข้อความ…" className="input" />
               <MultiImageInput name="images" max={MAX_TICKET_IMAGES} />
-              <button name="intent" value="reply" className="btn-primary w-full" disabled={busy}>ส่งข้อความ (ลูกค้าจะได้รับแจ้งเตือน)</button>
+              <button name="intent" value="reply" className="btn-primary w-full" disabled={busy}>ส่งข้อความ (ลูกค้าเห็นแจ้งเตือนที่กระดิ่ง)</button>
             </Form>
           )}
         </div>
@@ -147,11 +151,33 @@ export default function AdminTicket({ loaderData, actionData }: Route.ComponentP
             )}
           </section>
 
+          {history.length > 0 && (
+            <section className="card p-4 text-sm">
+              <h2 className="mb-2 font-semibold">สินค้าชิ้นนี้เคยแจ้งปัญหา ({history.length} เรื่องอื่น)</h2>
+              <ul className="space-y-1.5">
+                {history.map((h) => (
+                  <li key={h.id}>
+                    <Link to={`/admin/tickets/${h.id}`} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5 hover:bg-slate-100">
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-medium">{h.code} · {TICKET_TOPICS[h.topic]}</div>
+                        <div className="text-xs text-slate-500">
+                          {formatDate(h.createdAt)}
+                          {h.resolution ? ` · ${TICKET_RESOLUTION[h.resolution]}` : ""}
+                        </div>
+                      </div>
+                      <TicketStatusBadge status={h.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {item && (
             <section className="card space-y-1 p-4 text-sm">
               <h2 className="mb-2 font-semibold">บัญชีที่แจ้งปัญหา</h2>
               <div className="text-xs text-slate-500">
-                สถานะในสต็อก: {item.status === "disabled" ? "ปิดใช้แล้ว" : item.status}
+                สถานะในสต็อก: {STOCK_STATUS[item.status] ?? item.status}
                 {item.expiresAt ? ` · หมดอายุ ${formatDate(item.expiresAt)}` : ""}
               </div>
               {item.credential ? (

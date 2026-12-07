@@ -5,7 +5,7 @@ import { requireAdmin } from "~/lib/auth.server";
 import { compactBaht, formatBaht } from "~/lib/money";
 import { can } from "~/lib/permissions";
 import { monthLabel } from "~/lib/dates";
-import { currentMonth, dailySales, monthRange, monthlySales, salesMonths, salesSummary, topProducts } from "~/lib/reports.server";
+import { currentMonth, dailySales, monthRange, monthlySales, salesMonths, salesSummary, topCustomers, topProducts } from "~/lib/reports.server";
 import { getSettings } from "~/lib/settings.server";
 import { BarChart } from "~/components/bar-chart";
 import { Icon } from "~/components/icons";
@@ -37,9 +37,13 @@ export async function loader({ request }: Route.LoaderArgs) {
           .then((r) => r.results)
       : null,
     finance
-      ? Promise.all([salesSummary(), range === "monthly" ? monthlySales(12) : dailySales(30), topProducts(month, 10), salesMonths()]).then(
-          ([summary, series, top, months]) => ({ summary, series, top, months }),
-        )
+      ? Promise.all([
+          salesSummary(),
+          range === "monthly" ? monthlySales(12) : dailySales(30),
+          topProducts(month, 10),
+          salesMonths(),
+          can(admin, "customers:view") ? topCustomers(month, 10) : Promise.resolve(null),
+        ]).then(([summary, series, top, months, customers]) => ({ summary, series, top, months, customers }))
       : null,
   ]);
 
@@ -147,6 +151,34 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                 </li>
               ))}
             </ol>
+          </section>
+        )}
+        {finance?.customers && (
+          <section className="card p-4">
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h2 className="font-semibold">ลูกค้าซื้อมากสุด</h2>
+              <span className="text-xs text-slate-500">{monthLabel(month)}</span>
+            </div>
+            {finance.customers.length === 0 && <p className="text-sm text-slate-500">ยังไม่มีลูกค้าสมาชิกซื้อในเดือนนี้</p>}
+            <ol className="divide-y divide-slate-100 text-sm">
+              {finance.customers.map((c, i) => (
+                <li key={c.id}>
+                  <Link to={`/admin/customers/${c.id}`} className="flex items-center gap-2 py-2 hover:text-brand-700">
+                    <span className="w-5 text-right text-xs font-bold text-slate-500">{i + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium">{c.name || c.email}</div>
+                      <div className="truncate text-xs text-slate-500">
+                        {c.orders} ครั้ง · {c.items} ชิ้น{c.favorite ? ` · ซื้อบ่อย: ${c.favorite}` : ""}
+                      </div>
+                    </div>
+                    <span className="font-semibold tabular-nums">{formatBaht(c.spent)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+            <Link to="/admin/customers?sort=spent" className="mt-2 block text-right text-xs font-medium text-brand-700 hover:underline">
+              ดูลูกค้าทั้งหมด (เรียงตามยอดซื้อ) →
+            </Link>
           </section>
         )}
         {lowStock && (

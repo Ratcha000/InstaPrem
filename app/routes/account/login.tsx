@@ -2,7 +2,7 @@ import { Form, Link, data, redirect, useNavigation } from "react-router";
 import type { Route } from "./+types/login";
 import { createCustomerSession, getCustomer, normalizeEmail } from "~/lib/auth.server";
 import { verifyPassword } from "~/lib/crypto.server";
-import { findCustomerByEmail, issueOtp } from "~/lib/customer.server";
+import { findCustomerByEmail } from "~/lib/customer.server";
 import { publicConfig } from "~/lib/env.server";
 import { googleEnabled } from "~/lib/google-oauth.server";
 import { clientIp, rateLimit } from "~/lib/rate-limit.server";
@@ -55,13 +55,9 @@ export async function action({ request }: Route.ActionArgs) {
 
   const c = await findCustomerByEmail(email);
   if (!c || !c.passwordHash || !(await verifyPassword(password, c.passwordHash))) {
-    return fail(c && !c.passwordHash ? "บัญชีนี้สมัครด้วย Google กรุณากดปุ่ม Google หรือใช้ \"ลืมรหัสผ่าน\" เพื่อตั้งรหัส" : "อีเมลหรือรหัสผ่านไม่ถูกต้อง");
+    return fail(c && !c.passwordHash ? "บัญชีนี้สมัครด้วย Google กรุณากดปุ่ม \"ดำเนินการต่อด้วย Google\"" : "อีเมลหรือรหัสผ่านไม่ถูกต้อง");
   }
   if (!c.isActive) return fail(QUERY_ERRORS.inactive, 403);
-  if (!c.emailVerifiedAt) {
-    if (await rateLimit(`otp:${email}`, 5, 3600)) await issueOtp(email, "verify");
-    throw redirect(`/register?verify=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}`);
-  }
   return redirect(next, { headers: { "Set-Cookie": await createCustomerSession(c.id) } });
 }
 

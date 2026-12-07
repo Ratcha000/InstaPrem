@@ -121,7 +121,7 @@ export default function ProductEdit({ loaderData, actionData }: Route.ComponentP
         {p && <Link to={`/admin/products/${p.id}/stock`} className="btn-outline">จัดการสต็อก →</Link>}
       </div>
       <Form method="post" encType="multipart/form-data" className="card space-y-4 p-4" key={p?.updatedAt ?? "new"}>
-        <ImageInput name="image" current={imgUrl(p?.image)} />
+        <ImageInput name="image" current={imgUrl(p?.image)} aspect={4 / 3} maxSize={1200} />
         <div>
           <label className="label">ชื่อสินค้า *</label>
           <input name="name" required defaultValue={p?.name} placeholder="Netflix Premium 1 เดือน (จอส่วนตัว)" className="input" />

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { createCookie, data, redirect } from "react-router";
-import { and, eq, gt, isNotNull, lt } from "drizzle-orm";
+import { and, eq, gt, lt } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { randomToken, sha256 } from "./crypto.server";
 import { can, parsePermissions, type Permission } from "./permissions";
@@ -167,7 +167,6 @@ export async function getCustomer(request: Request): Promise<Customer | null> {
         eq(schema.customerSessions.id, await sha256(token)),
         gt(schema.customerSessions.expiresAt, Date.now()),
         eq(schema.customers.isActive, true),
-        isNotNull(schema.customers.emailVerifiedAt),
       ),
     )
     .limit(1);

@@ -10,9 +10,6 @@ EASYSLIP_API_KEY=
 # Turnstile test keys (ผ่านเสมอ)
 TURNSTILE_SITE_KEY=1x00000000000000000000AA
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
-# ว่างไว้ = พิมพ์อีเมลลง console แทนการส่งจริง
-RESEND_API_KEY=
-EMAIL_FROM=Premium Shop <no-reply@example.com>
 # เข้าสู่ระบบด้วย Google (ไม่บังคับ — ว่างไว้ = ซ่อนปุ่ม Google) ดูวิธีตั้งค่าใน SETUP.md
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=

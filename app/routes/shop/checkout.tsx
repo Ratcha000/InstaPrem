@@ -104,7 +104,7 @@ export default function Checkout({ loaderData, actionData }: Route.ComponentProp
         <input type="hidden" name="source" value={buyNow ? "buy" : "cart"} />
         <div className="rounded-xl bg-slate-50 px-3 py-2 text-sm">
           <span className="text-slate-500">สั่งซื้อในบัญชี</span> <b>{email}</b>
-          <p className="mt-0.5 text-xs text-slate-500">รับลิงก์สินค้าทางอีเมลนี้ และดูย้อนหลังได้ที่ "บัญชีของฉัน"</p>
+          <p className="mt-0.5 text-xs text-slate-500">ได้รับรหัสทันทีหลังชำระเงิน และดูย้อนหลังได้ที่ "บัญชีของฉัน"</p>
         </div>
         <label className="flex items-start gap-3 text-sm">
           <input type="checkbox" name="accept" required className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" />

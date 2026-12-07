@@ -1,10 +1,10 @@
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { Route } from "./+types/tickets";
 import { desc, eq } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { requireCustomer } from "~/lib/auth.server";
 import { TICKET_TOPICS } from "~/lib/tickets";
-import { TicketStatusBadge, formatDate } from "~/components/ui";
+import { Alert, TicketStatusBadge, formatDate } from "~/components/ui";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const customer = await requireCustomer(request);
@@ -30,10 +30,16 @@ export function meta() {
 
 export default function Tickets({ loaderData }: Route.ComponentProps) {
   const { tickets } = loaderData;
+  const created = Number(useSearchParams()[0].get("created")) || 0;
   return (
     <div>
+      {created > 0 && (
+        <div className="mb-3">
+          <Alert kind="success">ส่งเรื่องแจ้งปัญหาแล้ว {created} ชิ้น — แยกเป็นเรื่องละชิ้นด้านล่าง ติดตามสถานะได้ทีละเรื่อง</Alert>
+        </div>
+      )}
       <p className="mb-3 text-sm text-slate-500">
-        ต้องการแจ้งปัญหาใหม่? ไปที่ <Link to="/account" className="font-medium text-brand-700">สินค้าของฉัน</Link> แล้วกด "แจ้งปัญหา" ที่สินค้าชิ้นนั้น
+        ต้องการแจ้งปัญหาใหม่? ไปที่ <Link to="/account" className="font-medium text-brand-700">สินค้าของฉัน</Link> แล้วติ๊กเลือกสินค้า (เลือกได้หลายชิ้น) แล้วกด "แจ้งปัญหา"
       </p>
       {!tickets.length && <div className="card py-12 text-center text-slate-500">ยังไม่มีเรื่องที่แจ้ง</div>}
       <ul className="space-y-2">

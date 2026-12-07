@@ -1,4 +1,4 @@
-import { Form, Link, useSearchParams, useSubmit } from "react-router";
+import { Form, Link, useNavigate, useSearchParams, useSubmit } from "react-router";
 import type { Route } from "./+types/orders";
 import { and, desc, eq, like, or, type SQL } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
@@ -31,6 +31,7 @@ export default function AdminOrders({ loaderData }: Route.ComponentProps) {
   const { orders, hasMore, page } = loaderData;
   const [sp] = useSearchParams();
   const submit = useSubmit();
+  const navigate = useNavigate();
   const status = sp.get("status") ?? "";
   const pageLink = (p: number) => {
     const n = new URLSearchParams(sp);
@@ -63,6 +64,7 @@ export default function AdminOrders({ loaderData }: Route.ComponentProps) {
                 <div className="font-bold">{formatBaht(o.total)}</div>
                 <StatusBadge status={o.status} />
               </div>
+              <span className="-ml-1 shrink-0 text-lg text-slate-400" aria-hidden>›</span>
             </Link>
           </li>
         ))}
@@ -70,16 +72,31 @@ export default function AdminOrders({ loaderData }: Route.ComponentProps) {
       <div className="card hidden overflow-x-auto md:block">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-slate-500">
-            <tr><th className="p-3">เลขออเดอร์</th><th className="p-3">อีเมล</th><th className="p-3">ยอด</th><th className="p-3">สถานะ</th><th className="p-3">วันที่</th></tr>
+            <tr><th className="p-3">เลขออเดอร์</th><th className="p-3">อีเมล</th><th className="p-3">ยอด</th><th className="p-3">สถานะ</th><th className="p-3">วันที่</th><th className="p-3"><span className="sr-only">ดูรายละเอียด</span></th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {orders.map((o) => (
-              <tr key={o.id} className="hover:bg-slate-50">
+              <tr
+                key={o.id}
+                className="group cursor-pointer hover:bg-slate-50"
+                onClick={(e) => {
+                  // กดตรงไหนของแถวก็เปิดออเดอร์ (ยกเว้นกดลิงก์เอง หรือกำลังลากเลือกข้อความเพื่อคัดลอก)
+                  if ((e.target as HTMLElement).closest("a") || window.getSelection()?.toString()) return;
+                  const url = `/admin/orders/${o.id}`;
+                  if (e.metaKey || e.ctrlKey) window.open(url, "_blank");
+                  else navigate(url);
+                }}
+              >
                 <td className="p-3 font-semibold"><Link to={`/admin/orders/${o.id}`} className="text-brand-700">{o.code}</Link></td>
                 <td className="p-3">{o.email}</td>
                 <td className="p-3">{formatBaht(o.total)}</td>
                 <td className="p-3"><StatusBadge status={o.status} /></td>
                 <td className="p-3 text-slate-500">{formatDate(o.createdAt, true)}</td>
+                <td className="p-3 text-right">
+                  <Link to={`/admin/orders/${o.id}`} className="whitespace-nowrap text-xs font-medium text-brand-700 group-hover:underline">
+                    ดูรายละเอียด ›
+                  </Link>
+                </td>
               </tr>
             ))}
           </tbody>

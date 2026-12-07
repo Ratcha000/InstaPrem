@@ -1,14 +1,13 @@
 import { env, waitUntil } from "cloudflare:workers";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { decryptJson, randomCode } from "./crypto.server";
-import { sendEmail, ticketUpdateEmail } from "./email.server";
 import { formatBaht } from "./money";
 import { notifyAdmin } from "./notify.server";
 import type { Credential } from "./orders.server";
-import { getSettings } from "./settings.server";
 import { putImage } from "./storage.server";
 import {
+  MAX_BULK_ITEMS,
   MAX_TICKET_BODY,
   MAX_TICKET_IMAGES,
   TICKET_RESOLUTION,
@@ -17,6 +16,7 @@ import {
   isClosed,
   parseImages,
   type TicketResolution,
+  type TicketStatus,
   type TicketTopic,
 } from "./tickets";
 
@@ -27,19 +27,21 @@ export type Ticket = typeof schema.tickets.$inferSelect;
 
 /* ------------------------- ประวัติการซื้อ ------------------------- */
 
-/** สินค้า (บัญชี) ทุกชิ้นที่ลูกค้าได้รับ พร้อมเรื่องแจ้งปัญหาที่ยังเปิดอยู่ */
+/** สินค้า (บัญชี) ทุกชิ้นที่ลูกค้าได้รับ พร้อมเรื่องแจ้งปัญหาล่าสุดของแต่ละชิ้น (ไม่รวมรหัส — ดึงทีละชิ้นด้วย itemDetail) */
 export async function purchasesByCustomer(customerId: number) {
   const { results } = await env.DB.prepare(
     `SELECT s.id, s.expires_at AS expiresAt, o.code AS orderCode, o.token AS orderToken, o.paid_at AS paidAt,
-            p.name AS productName, p.image, p.duration_days AS durationDays, p.screen_info AS screenInfo,
-            (SELECT t.code FROM tickets t WHERE t.stock_item_id = s.id AND t.status IN ('open','in_progress')
-             ORDER BY t.id DESC LIMIT 1) AS openTicket
+            p.name AS productName, p.image, c.name AS categoryName,
+            t.code AS ticketCode, t.status AS ticketStatus, t.resolution AS ticketResolution, t.customer_unread AS ticketUnread,
+            (SELECT COUNT(*) FROM tickets t3 WHERE t3.stock_item_id = s.id AND t3.customer_id = ?1) AS ticketCount
      FROM stock_items s
      JOIN orders o ON o.id = s.order_id
      JOIN products p ON p.id = s.product_id
-     WHERE o.customer_id = ? AND o.status = 'paid' AND s.status = 'sold'
-     ORDER BY o.id DESC, s.id
-     LIMIT 300`,
+     LEFT JOIN categories c ON c.id = p.category_id
+     LEFT JOIN tickets t ON t.id = (SELECT MAX(t2.id) FROM tickets t2 WHERE t2.stock_item_id = s.id AND t2.customer_id = ?1)
+     WHERE o.customer_id = ?1 AND o.status = 'paid' AND s.status = 'sold'
+     ORDER BY o.paid_at DESC, o.id DESC, s.id
+     LIMIT 500`,
   )
     .bind(customerId)
     .all<{
@@ -50,11 +52,54 @@ export async function purchasesByCustomer(customerId: number) {
       paidAt: number | null;
       productName: string;
       image: string | null;
-      durationDays: number | null;
-      screenInfo: string | null;
-      openTicket: string | null;
+      categoryName: string | null;
+      ticketCode: string | null;
+      ticketStatus: TicketStatus | null;
+      ticketResolution: TicketResolution | null;
+      ticketUnread: number | null;
+      ticketCount: number;
     }>();
-  return results;
+  return results.map(({ ticketCode, ticketStatus, ticketResolution, ticketUnread, ticketCount, ...r }) => ({
+    ...r,
+    ticket:
+      ticketCode && ticketStatus
+        ? { code: ticketCode, status: ticketStatus, resolution: ticketResolution, unread: !!ticketUnread, count: ticketCount }
+        : null,
+  }));
+}
+
+/** รายละเอียดของชิ้นเดียว (รหัสบัญชี + ประวัติแจ้งปัญหาของชิ้นนี้เท่านั้น) — null ถ้าไม่ใช่ของลูกค้าคนนี้ */
+export async function itemDetail(customerId: number, stockItemId: number) {
+  if (!Number.isInteger(stockItemId) || stockItemId <= 0) return null;
+  const row = await env.DB.prepare(
+    `SELECT s.id, s.payload, s.expires_at AS expiresAt, p.screen_info AS screenInfo
+     FROM stock_items s
+     JOIN orders o ON o.id = s.order_id
+     JOIN products p ON p.id = s.product_id
+     WHERE s.id = ?1 AND o.customer_id = ?2 AND o.status = 'paid' AND s.status = 'sold'`,
+  )
+    .bind(stockItemId, customerId)
+    .first<{ id: number; payload: string; expiresAt: number | null; screenInfo: string | null }>();
+  if (!row) return null;
+  const tickets = await getDb()
+    .select({
+      code: schema.tickets.code,
+      topic: schema.tickets.topic,
+      status: schema.tickets.status,
+      resolution: schema.tickets.resolution,
+      customerUnread: schema.tickets.customerUnread,
+      createdAt: schema.tickets.createdAt,
+    })
+    .from(schema.tickets)
+    .where(and(eq(schema.tickets.customerId, customerId), eq(schema.tickets.stockItemId, row.id)))
+    .orderBy(desc(schema.tickets.id));
+  return {
+    id: row.id,
+    expiresAt: row.expiresAt,
+    screenInfo: row.screenInfo,
+    credential: await decryptJson<Credential>(row.payload),
+    tickets,
+  };
 }
 
 export async function ordersByCustomer(customerId: number) {
@@ -85,6 +130,78 @@ export async function ownedStockItem(customerId: number, stockItemId: number) {
     .bind(stockItemId, customerId)
     .first<{ id: number; orderId: number; expiresAt: number | null; productName: string; orderCode: string }>();
   return row ?? null;
+}
+
+/** หลายชิ้นพร้อมกัน — คืนเฉพาะชิ้นที่เป็นของลูกค้าคนนี้จริง (เรียงตาม id ที่ส่งมา) */
+export async function ownedStockItems(customerId: number, ids: number[]) {
+  const valid = [...new Set(ids.filter((n) => Number.isInteger(n) && n > 0))].slice(0, MAX_BULK_ITEMS);
+  if (!valid.length) return [];
+  const { results } = await env.DB.prepare(
+    `SELECT s.id, s.order_id AS orderId, s.expires_at AS expiresAt, p.name AS productName, o.code AS orderCode,
+            (SELECT t.code FROM tickets t WHERE t.stock_item_id = s.id AND t.status IN ('open','in_progress')
+             ORDER BY t.id DESC LIMIT 1) AS openTicket,
+            (SELECT COUNT(*) FROM tickets t WHERE t.stock_item_id = s.id) AS prevCount,
+            (SELECT t.resolution FROM tickets t WHERE t.stock_item_id = s.id ORDER BY t.id DESC LIMIT 1) AS lastResolution
+     FROM stock_items s
+     JOIN orders o ON o.id = s.order_id
+     JOIN products p ON p.id = s.product_id
+     WHERE s.id IN (${valid.map(() => "?").join(",")}) AND o.customer_id = ? AND o.status = 'paid' AND s.status = 'sold'`,
+  )
+    .bind(...valid, customerId)
+    .all<{
+      id: number;
+      orderId: number;
+      expiresAt: number | null;
+      productName: string;
+      orderCode: string;
+      openTicket: string | null;
+      prevCount: number;
+      lastResolution: TicketResolution | null;
+    }>();
+  const byId = new Map(results.map((r) => [r.id, r]));
+  return valid.flatMap((id) => byId.get(id) ?? []);
+}
+
+/** รหัสบัญชีหลายชิ้น (เฉพาะของลูกค้าคนนี้) สำหรับปุ่ม "คัดลอก" — เรียงตาม id ที่ส่งมา */
+export async function ownedCredentials(customerId: number, ids: number[]) {
+  const valid = [...new Set(ids.filter((n) => Number.isInteger(n) && n > 0))].slice(0, MAX_BULK_ITEMS);
+  if (!valid.length) return [];
+  const { results } = await env.DB.prepare(
+    `SELECT s.id, s.payload, s.expires_at AS expiresAt, p.name AS productName, p.screen_info AS screenInfo,
+            c.name AS categoryName, o.code AS orderCode
+     FROM stock_items s
+     JOIN orders o ON o.id = s.order_id
+     JOIN products p ON p.id = s.product_id
+     LEFT JOIN categories c ON c.id = p.category_id
+     WHERE s.id IN (${valid.map(() => "?").join(",")}) AND o.customer_id = ? AND o.status = 'paid' AND s.status = 'sold'`,
+  )
+    .bind(...valid, customerId)
+    .all<{ id: number; payload: string; expiresAt: number | null; productName: string; screenInfo: string | null; categoryName: string | null; orderCode: string }>();
+  const byId = new Map(results.map((r) => [r.id, r]));
+  return Promise.all(
+    valid.flatMap((id) => byId.get(id) ?? []).map(async ({ payload, ...r }) => {
+      const credential = await decryptJson<Credential>(payload);
+      return { ...r, credential: { ...credential, profile: credential.profile ?? r.screenInfo ?? undefined } };
+    }),
+  );
+}
+
+/** เรื่องแจ้งปัญหาล่าสุดของแต่ละชิ้นในออเดอร์ (ของลูกค้าคนนี้) → Map<stockItemId, ticket> */
+export async function latestTicketsForOrder(customerId: number, orderId: number) {
+  const rows = await getDb()
+    .select({
+      stockItemId: schema.tickets.stockItemId,
+      code: schema.tickets.code,
+      status: schema.tickets.status,
+      resolution: schema.tickets.resolution,
+      customerUnread: schema.tickets.customerUnread,
+    })
+    .from(schema.tickets)
+    .where(and(eq(schema.tickets.customerId, customerId), eq(schema.tickets.orderId, orderId)))
+    .orderBy(asc(schema.tickets.id));
+  const map = new Map<number, (typeof rows)[number]>();
+  for (const r of rows) if (r.stockItemId) map.set(r.stockItemId, r); // ตัวหลังทับตัวก่อน = ล่าสุด
+  return map;
 }
 
 export async function openTicketForItem(stockItemId: number) {
@@ -130,11 +247,12 @@ export async function ticketMessages(ticketId: number) {
 
 export async function createTicket(input: {
   customerId: number;
-  item: { id: number; orderId: number; productName: string; orderCode: string };
+  item: { id: number; orderId: number; productName: string; orderCode: string; prevCount?: number };
   customerEmail: string;
   topic: TicketTopic;
   body: string;
   files: File[];
+  notify?: boolean;
 }) {
   const db = getDb();
   const [ticket] = await db
@@ -155,12 +273,50 @@ export async function createTicket(input: {
     body: input.body,
     images: JSON.stringify(images),
   });
+  if (input.notify === false) return ticket;
   waitUntil(
     notifyAdmin(
-      `[แจ้งปัญหา] ${ticket.code} · ${input.item.productName} (ออเดอร์ ${input.item.orderCode})\n${TICKET_TOPICS[input.topic]} — ${input.customerEmail}`,
+      `[แจ้งปัญหา${input.item.prevCount ? ` ซ้ำครั้งที่ ${input.item.prevCount + 1}` : ""}] ${ticket.code} · ${input.item.productName} (ออเดอร์ ${input.item.orderCode})\n${TICKET_TOPICS[input.topic]} — ${input.customerEmail}`,
     ),
   );
   return ticket;
+}
+
+/** แจ้งปัญหาหลายชิ้นพร้อมกัน → แยกเป็นเรื่องละชิ้น (ติดตาม/ปิดเรื่องได้ทีละชิ้น) แต่แจ้งแอดมินครั้งเดียว */
+export async function createTickets(input: {
+  customerId: number;
+  customerEmail: string;
+  items: { id: number; orderId: number; productName: string; orderCode: string; prevCount?: number }[];
+  topic: TicketTopic;
+  body: string;
+  files: File[];
+}) {
+  const tickets = [];
+  for (const item of input.items) {
+    tickets.push(await createTicket({ ...input, item, notify: input.items.length === 1 }));
+  }
+  if (tickets.length > 1) {
+    const lines = tickets.map((t, i) => `• ${t.code} · ${input.items[i].productName} (${input.items[i].orderCode})${input.items[i].prevCount ? ` — แจ้งซ้ำครั้งที่ ${input.items[i].prevCount! + 1}` : ""}`).join("\n");
+    waitUntil(notifyAdmin(`[แจ้งปัญหา ${tickets.length} ชิ้น] ${TICKET_TOPICS[input.topic]} — ${input.customerEmail}\n${lines}`));
+  }
+  return tickets;
+}
+
+/** เรื่องอื่นของสินค้าชิ้นเดียวกัน (ไว้ดูว่าเคยแจ้งปัญหามาก่อนไหม) */
+export async function otherTicketsForItem(ticket: Ticket) {
+  if (!ticket.stockItemId) return [];
+  return getDb()
+    .select({
+      id: schema.tickets.id,
+      code: schema.tickets.code,
+      topic: schema.tickets.topic,
+      status: schema.tickets.status,
+      resolution: schema.tickets.resolution,
+      createdAt: schema.tickets.createdAt,
+    })
+    .from(schema.tickets)
+    .where(and(eq(schema.tickets.stockItemId, ticket.stockItemId), ne(schema.tickets.id, ticket.id)))
+    .orderBy(desc(schema.tickets.id));
 }
 
 export async function getCustomerTicket(customerId: number, code: string) {
@@ -216,23 +372,11 @@ export async function adminPendingCount() {
   );
 }
 
-/** แจ้งลูกค้า: ขึ้นจุดแดงที่กระดิ่ง + ส่งอีเมล */
-async function notifyCustomer(ticket: Ticket, summary: string, origin: string) {
-  const [c] = await getDb()
-    .select({ email: schema.customers.email })
-    .from(schema.customers)
-    .where(eq(schema.customers.id, ticket.customerId));
-  if (!c) return;
-  const settings = await getSettings();
-  waitUntil(sendEmail(ticketUpdateEmail(settings.shopName, c.email, ticket.code, `${origin}/account/tickets/${ticket.code}`, summary)));
-}
-
 export async function adminReply(
   ticket: Ticket,
   admin: { id: number },
   body: string,
   files: File[],
-  origin: string,
 ) {
   if (isClosed(ticket.status)) return { error: "เรื่องนี้ปิดแล้ว" } as const;
   const images = await uploadImages(ticket.id, files);
@@ -244,7 +388,6 @@ export async function adminReply(
       .set({ status: "in_progress", customerUnread: true, adminUnread: false, updatedAt: Date.now() })
       .where(eq(schema.tickets.id, ticket.id)),
   ]);
-  await notifyCustomer(ticket, "เจ้าหน้าที่ตอบกลับแล้ว", origin);
   return { ok: "ส่งข้อความแล้ว" } as const;
 }
 
@@ -254,7 +397,6 @@ export async function closeTicket(
   resolution: Exclude<TicketResolution, "replaced">,
   note: string,
   refundAmount: number | null,
-  origin: string,
 ) {
   if (isClosed(ticket.status)) return { error: "เรื่องนี้ปิดแล้ว" } as const;
   const now = Date.now();
@@ -282,6 +424,5 @@ export async function closeTicket(
       })
       .where(eq(schema.tickets.id, ticket.id)),
   ]);
-  await notifyCustomer(ticket, label, origin);
   return { ok: `ปิดเรื่องแล้ว (${label})` } as const;
 }

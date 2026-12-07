@@ -15,8 +15,7 @@
 	"triggers": { "crons": ["*/5 * * * *"] },
 	"vars": {
 		"SLIP_PROVIDER": "thunder",
-		"TURNSTILE_SITE_KEY": "REPLACE_WITH_TURNSTILE_SITE_KEY",
-		"EMAIL_FROM": "Premium Shop <no-reply@example.com>"
+		"TURNSTILE_SITE_KEY": "REPLACE_WITH_TURNSTILE_SITE_KEY"
 	},
 	"d1_databases": [
 		{
@@ -35,8 +34,7 @@
 			"triggers": { "crons": ["*/5 * * * *"] },
 			"vars": {
 				"SLIP_PROVIDER": "mock",
-				"TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
-				"EMAIL_FROM": "Premium Shop <no-reply@example.com>"
+				"TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
 			},
 			"d1_databases": [
 				{
