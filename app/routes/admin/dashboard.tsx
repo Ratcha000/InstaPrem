@@ -7,6 +7,7 @@ import { can } from "~/lib/permissions";
 import { monthLabel } from "~/lib/dates";
 import { currentMonth, dailySales, monthRange, monthlySales, salesMonths, salesSummary, topCustomers, topProducts } from "~/lib/reports.server";
 import { getSettings } from "~/lib/settings.server";
+import { sellableWhere, unsellableSummary } from "~/lib/orders.server";
 import { BarChart } from "~/components/bar-chart";
 import { Icon } from "~/components/icons";
 
@@ -19,7 +20,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const range = sp.get("range") === "monthly" ? "monthly" : "daily";
   const month = monthRange(sp.get("month") ?? "") ? sp.get("month")! : currentMonth();
 
-  const [counts, lowStock, financeData] = await Promise.all([
+  const [counts, lowStock, financeData, unsellable] = await Promise.all([
     can(admin, "orders:view")
       ? db
           .prepare(`SELECT COUNT(CASE WHEN status='reviewing' THEN 1 END) AS reviewing, COUNT(CASE WHEN status='pending' THEN 1 END) AS pending FROM orders`)
@@ -29,7 +30,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       ? db
           .prepare(
             `SELECT p.id, p.name, COUNT(s.id) AS stock FROM products p
-             LEFT JOIN stock_items s ON s.product_id = p.id AND s.status = 'available' AND (s.expires_at IS NULL OR s.expires_at > ?2)
+             LEFT JOIN stock_items s ON s.product_id = p.id AND ${sellableWhere("s", "?2")}
              WHERE p.is_active = 1 GROUP BY p.id HAVING stock <= ?1 ORDER BY stock ASC LIMIT 10`,
           )
           .bind(settings.lowStockThreshold, Date.now())
@@ -45,11 +46,13 @@ export async function loader({ request }: Route.LoaderArgs) {
           can(admin, "customers:view") ? topCustomers(month, 10) : Promise.resolve(null),
         ]).then(([summary, series, top, months, customers]) => ({ summary, series, top, months, customers }))
       : null,
+    can(admin, "products:view") ? unsellableSummary() : null,
   ]);
 
   return {
     counts,
     lowStock,
+    unsellable,
     finance: financeData,
     range,
     month,
@@ -69,7 +72,7 @@ function Stat({ label, value, sub, to }: { label: string; value: string; sub?: s
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-  const { counts, lowStock, finance, range, month, needsSetup } = loaderData;
+  const { counts, lowStock, unsellable, finance, range, month, needsSetup } = loaderData;
   const [sp] = useSearchParams();
   const submit = useSubmit();
   const withParam = (k: string, v: string) => {
@@ -191,6 +194,24 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                   <span className="truncate">{p.name}</span>
                   <Link to={`/admin/products/${p.id}/stock`} className={`badge ${p.stock === 0 ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"}`}>
                     เหลือ {p.stock} · เติม
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {unsellable && unsellable.length > 0 && (
+          <section className="card border-amber-200 p-4">
+            <h2 className="font-semibold">สต็อกอายุไม่พอขาย</h2>
+            <p className="mb-3 text-xs text-slate-500">
+              ระบบไม่แจกชิ้นที่อายุเหลือน้อยกว่าจำนวนวันของสินค้า (ลูกค้าต้องได้ครบตามที่จ่าย) — ย้ายไปขายเป็นสินค้าระยะสั้นกว่า หรือปิดทิ้ง
+            </p>
+            <ul className="space-y-2 text-sm">
+              {unsellable.map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate">{p.name}</span>
+                  <Link to={`/admin/products/${p.id}/stock?status=short`} className="badge shrink-0 bg-amber-100 text-amber-800">
+                    {p.n} ชิ้น{p.expired ? ` (หมดอายุแล้ว ${p.expired})` : ""} · ดู
                   </Link>
                 </li>
               ))}

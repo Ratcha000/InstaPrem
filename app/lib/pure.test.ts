@@ -58,6 +58,7 @@ describe("stock import", () => {
     const { items, errors } = parseStockLines(
       "a@x.com | p1 | จอ 1 | 1234 | 2026-12-31\nb@x.com\tp2\n# comment\nc@x.com,p3,,,,note, more",
       { profile: "จอหลัก" },
+      Date.UTC(2026, 0, 1), // ล็อกวันที่ "วันนี้" ไม่ให้เทสพังเมื่อเลยปี 2026
     );
     expect(errors).toEqual([]);
     expect(items).toHaveLength(3);
@@ -67,6 +68,21 @@ describe("stock import", () => {
   });
   it("reports bad dates", () => {
     expect(parseStockLines("a@x.com|p|||32/13/2026", {}).errors).toHaveLength(1);
+  });
+  it("rejects dates that do not exist instead of rolling over", () => {
+    expect(parseDate("31/02/2027")).toBeNull();
+    expect(parseDate("2027-02-29")).toBeNull(); // ไม่ใช่ปีอธิกสุรทิน
+    expect(parseDate("29/02/2028")).not.toBeNull(); // ปีอธิกสุรทิน
+    expect(parseDate("31/04/2027")).toBeNull();
+    expect(parseDate("30/04/2570")).toBe(parseDate("2027-04-30"));
+  });
+  it("rejects expiry dates in the past (line and default)", () => {
+    const now = Date.UTC(2027, 5, 15);
+    const r = parseStockLines("a@x.com|p|||2027-06-14\nb@x.com|p|||2027-06-15\nc@x.com|p", {}, now);
+    expect(r.errors).toEqual([expect.stringContaining("บรรทัด 1: วันหมดอายุ \"2027-06-14\" ผ่านมาแล้ว")]);
+    expect(r.items).toHaveLength(2); // วันเดียวกับวันนี้ยังใช้ได้ถึงสิ้นวัน
+    const d = parseStockLines("a@x.com|p", { expiresAt: parseDate("2027-01-01") }, now);
+    expect(d.errors).toEqual([expect.stringContaining("วันหมดอายุเริ่มต้น ผ่านมาแล้ว")]);
   });
   it("parses buddhist year and end of day in Bangkok", () => {
     expect(parseDate("31/12/2569")).toBe(parseDate("2026-12-31"));

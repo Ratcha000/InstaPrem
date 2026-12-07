@@ -6,6 +6,8 @@ import { getDb, schema } from "~/db/client.server";
 import { audit, diff } from "~/lib/audit.server";
 import { requireAdmin } from "~/lib/auth.server";
 import { slugify } from "~/lib/catalog.server";
+import { SLUG_MAX } from "~/lib/limits";
+import { isUniqueError } from "~/lib/db-errors";
 import { formatBaht, parseBaht, satangToBahtString } from "~/lib/money";
 import { deleteObject, putImage } from "~/lib/storage.server";
 import { Alert, imgUrl } from "~/components/ui";
@@ -22,6 +24,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 }
 
 /** ส่วนลดเป็นบาทหรือ % → ราคาขายจริง (สตางค์) */
+/** ขอบเขตข้อมูลสินค้า — กันพิมพ์ผิด (เช่น ราคาเกินหลักแสน) และข้อความยาวจนหน้าร้านพัง */
+const LIMITS = { name: 120, screenInfo: 100, description: 5000, maxPrice: 100_000_00, maxDays: 3650 } as const;
+
 function applyDiscount(base: number, raw: string, unit: "baht" | "percent") {
   if (!raw || Number(raw) === 0) return { price: base, compareAtPrice: null };
   if (unit === "percent") {
@@ -58,7 +63,18 @@ export async function action({ request, params }: Route.ActionArgs) {
   const discountUnit = form.get("discountUnit") === "percent" ? "percent" : "baht";
   const duration = String(form.get("durationDays") ?? "").trim();
   if (!name) return data({ error: "กรุณากรอกชื่อสินค้า" }, { status: 400 });
+  if (name.length > LIMITS.name) return data({ error: `ชื่อสินค้ายาวเกินไป (สูงสุด ${LIMITS.name} ตัวอักษร ตอนนี้ ${name.length})` }, { status: 400 });
   if (basePrice == null || basePrice <= 0) return data({ error: "ราคาไม่ถูกต้อง" }, { status: 400 });
+  if (basePrice > LIMITS.maxPrice) return data({ error: `ราคาสูงเกินไป (สูงสุด ${formatBaht(LIMITS.maxPrice)}) — ตรวจสอบว่าพิมพ์เลขเกินหรือไม่` }, { status: 400 });
+  if (duration && !(Number(duration) >= 0 && Number(duration) <= LIMITS.maxDays)) {
+    return data({ error: `ระยะเวลาใช้งานต้องเป็นตัวเลข 0–${LIMITS.maxDays} วัน` }, { status: 400 });
+  }
+  if (String(form.get("description") ?? "").length > LIMITS.description) {
+    return data({ error: `รายละเอียดยาวเกินไป (สูงสุด ${LIMITS.description.toLocaleString()} ตัวอักษร)` }, { status: 400 });
+  }
+  if (String(form.get("screenInfo") ?? "").trim().length > LIMITS.screenInfo) {
+    return data({ error: `ข้อมูลจอ/โปรไฟล์ยาวเกินไป (สูงสุด ${LIMITS.screenInfo} ตัวอักษร)` }, { status: 400 });
+  }
   const pricing = applyDiscount(basePrice, discountRaw, discountUnit);
   if ("error" in pricing) return data({ error: pricing.error }, { status: 400 });
   const { price, compareAtPrice } = pricing;
@@ -76,7 +92,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     screenInfo: String(form.get("screenInfo") ?? "").trim() || null,
     isActive: form.get("isActive") === "on",
     isFeatured: form.get("isFeatured") === "on",
-    sortOrder: Number(form.get("sortOrder")) || 0,
+    sortOrder: Math.max(-9999, Math.min(9999, Math.trunc(Number(form.get("sortOrder")) || 0))),
     updatedAt: Date.now(),
   };
 
@@ -105,7 +121,9 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (d.changed) await audit(admin, request, { action: "update", entity: "product", entityId: id, summary: `แก้ไขสินค้า ${name}`, before: d.before, after: d.after });
     return { ok: "บันทึกแล้ว" };
   } catch (e) {
-    if (String(e).includes("UNIQUE")) return data({ error: "ชื่อในลิงก์ซ้ำกับสินค้าอื่น — เปิด “ตั้งค่าเพิ่มเติม” แล้วเปลี่ยนชื่อในลิงก์" }, { status: 400 });
+    // บันทึกไม่สำเร็จ → ลบรูปที่เพิ่งอัปโหลด ไม่ให้ค้างใน R2
+    if (image) await deleteObject(image).catch(() => {});
+    if (isUniqueError(e)) return data({ error: "ชื่อในลิงก์ซ้ำกับสินค้าอื่น — เปิด “ตั้งค่าเพิ่มเติม” แล้วเปลี่ยนชื่อในลิงก์" }, { status: 400 });
     throw e;
   }
 }
@@ -124,7 +142,7 @@ export default function ProductEdit({ loaderData, actionData }: Route.ComponentP
         <ImageInput name="image" current={imgUrl(p?.image)} aspect={4 / 3} maxSize={1200} />
         <div>
           <label className="label">ชื่อสินค้า *</label>
-          <input name="name" required defaultValue={p?.name} placeholder="Netflix Premium 1 เดือน (จอส่วนตัว)" className="input" />
+          <input name="name" required maxLength={LIMITS.name} defaultValue={p?.name} placeholder="Netflix Premium 1 เดือน (จอส่วนตัว)" className="input" />
         </div>
         <PriceFields price={p?.price} compareAtPrice={p?.compareAtPrice} />
         <div className="grid grid-cols-2 gap-3">
@@ -134,7 +152,7 @@ export default function ProductEdit({ loaderData, actionData }: Route.ComponentP
           </div>
           <div>
             <label className="label">จอ / โปรไฟล์</label>
-            <input name="screenInfo" defaultValue={p?.screenInfo ?? ""} placeholder="1 จอ · โปรไฟล์ส่วนตัว" className="input" />
+            <input name="screenInfo" maxLength={LIMITS.screenInfo} defaultValue={p?.screenInfo ?? ""} placeholder="1 จอ · โปรไฟล์ส่วนตัว" className="input" />
           </div>
         </div>
         <div>
@@ -147,14 +165,14 @@ export default function ProductEdit({ loaderData, actionData }: Route.ComponentP
         </div>
         <div>
           <label className="label">รายละเอียด</label>
-          <textarea name="description" rows={5} defaultValue={p?.description} className="input" placeholder="รายละเอียด, วิธีใช้งาน, เงื่อนไขการรับประกัน" />
+          <textarea name="description" rows={5} maxLength={LIMITS.description} defaultValue={p?.description} className="input" placeholder="รายละเอียด, วิธีใช้งาน, เงื่อนไขการรับประกัน" />
         </div>
         <details className="rounded-xl border border-slate-200 p-3">
           <summary className="cursor-pointer text-sm font-medium text-slate-600">ตั้งค่าเพิ่มเติม (ไม่ต้องกรอกก็ได้)</summary>
           <div className="mt-3 space-y-3">
             <div>
               <label className="label">ชื่อในลิงก์สินค้า</label>
-              <input name="slug" placeholder={p?.slug ?? "สร้างจากชื่อสินค้าอัตโนมัติ"} className="input" />
+              <input name="slug" maxLength={SLUG_MAX} placeholder={p?.slug ?? "สร้างจากชื่อสินค้าอัตโนมัติ"} className="input" />
               <p className="mt-1 text-xs text-slate-500">
                 ท้ายลิงก์หน้าสินค้า เช่น /p/<b>{p?.slug ?? "netflix-1-เดือน"}</b> — เว้นว่างไว้ระบบจะ{p ? "ใช้ลิงก์เดิม" : "สร้างจากชื่อให้"}
               </p>

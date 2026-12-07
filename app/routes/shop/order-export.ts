@@ -1,7 +1,7 @@
 import { data } from "react-router";
 import type { Route } from "./+types/order-export";
-import { getCustomer } from "~/lib/auth.server";
-import { getDelivery, getOrderByToken } from "~/lib/orders.server";
+import { requireOrderOwner } from "~/lib/order-access.server";
+import { getDelivery } from "~/lib/orders.server";
 import { TICKET_RESOLUTION, isClosed } from "~/lib/tickets";
 import { latestTicketsForOrder } from "~/lib/tickets.server";
 import { buildXlsx, type Sheet } from "~/lib/xlsx";
@@ -11,14 +11,12 @@ const dateTH = (ms: number | null) =>
 
 /** /order/:token/export — รหัสสินค้าทั้งออเดอร์เป็นไฟล์ Excel แยกชีตตามหมวดหมู่ */
 export async function loader({ request, params }: Route.LoaderArgs) {
-  const found = await getOrderByToken(params.token);
-  if (!found || found.order.status !== "paid") throw data("ไม่พบคำสั่งซื้อที่ชำระแล้ว", { status: 404 });
-  const { order } = found;
+  // ดาวน์โหลดได้เฉพาะเจ้าของที่ login อยู่ (เหมือนหน้าออเดอร์)
+  const found = await requireOrderOwner(request, params.token);
+  if (found.legacy || found.order.status !== "paid") throw data("ไม่พบคำสั่งซื้อที่ชำระแล้ว", { status: 404 });
+  const { order, customer } = found;
   const delivery = await getDelivery(order.id);
-
-  // สถานะแจ้งปัญหาแสดงเฉพาะเจ้าของออเดอร์ที่ login อยู่
-  const customer = await getCustomer(request);
-  const tickets = customer && order.customerId === customer.id ? await latestTicketsForOrder(customer.id, order.id) : null;
+  const tickets = await latestTicketsForOrder(customer.id, order.id);
 
   const header = ["ลำดับ", "สินค้า", "อีเมล / ชื่อผู้ใช้", "รหัสผ่าน", "จอ / โปรไฟล์", "PIN", "วันหมดอายุ", "หมายเหตุ"];
   const widths = [7, 30, 32, 20, 16, 8, 16, 30];

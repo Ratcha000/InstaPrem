@@ -5,7 +5,10 @@ import { verifyPassword } from "~/lib/crypto.server";
 import { findCustomerByEmail } from "~/lib/customer.server";
 import { publicConfig } from "~/lib/env.server";
 import { googleEnabled } from "~/lib/google-oauth.server";
-import { clientIp, rateLimit } from "~/lib/rate-limit.server";
+import { clientIp, isLimited, rateLimit } from "~/lib/rate-limit.server";
+
+/** รหัสผิดได้กี่ครั้งต่อชั่วโมงต่อบัญชี (รวมทุก IP) ก่อนพักบัญชีชั่วคราว */
+const LOGIN_FAILS_PER_HOUR = 30;
 import { safeNext } from "~/lib/safe-next";
 import { verifyTurnstile } from "~/lib/turnstile.server";
 import { Alert, Turnstile } from "~/components/ui";
@@ -46,15 +49,22 @@ export async function action({ request }: Route.ActionArgs) {
   const fail = (error: string, status = 400) => data({ error, email: email ?? "" }, { status });
 
   if (!email || !password) return fail("กรุณากรอกอีเมลและรหัสผ่าน");
-  if (!(await rateLimit(`login-ip:${ip}`, 30, 900)) || !(await rateLimit(`login:${email}`, 10, 900))) {
+  // จำกัดตาม IP และ IP+อีเมล — คนอื่นที่รู้อีเมลเรา ล็อกบัญชีเราจากเครื่องเขาไม่ได้ (นับเฉพาะเครื่องเขา)
+  if (!(await rateLimit(`login-ip:${ip}`, 30, 900)) || !(await rateLimit(`login:${ip}:${email}`, 10, 900))) {
     return fail("พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 15 นาที", 429);
   }
   if (!(await verifyTurnstile(form.get("cf-turnstile-response") as string | null, ip))) {
     return fail("ยืนยันว่าไม่ใช่บอทไม่สำเร็จ กรุณาลองใหม่");
   }
+  // กันเดารหัสจากหลาย IP: นับเฉพาะรหัสผิดที่ผ่าน Turnstile แล้ว และเพดานสูงพอที่การกลั่นแกล้งทำได้ยาก
+  const failKey = `login-fail:${email}`;
+  if (await isLimited(failKey, LOGIN_FAILS_PER_HOUR, 3600)) {
+    return fail("บัญชีนี้มีการใส่รหัสผ่านผิดหลายครั้ง เพื่อความปลอดภัยกรุณารอสักครู่แล้วลองใหม่ หรือติดต่อร้านเพื่อขอลิงก์ตั้งรหัสใหม่", 429);
+  }
 
   const c = await findCustomerByEmail(email);
   if (!c || !c.passwordHash || !(await verifyPassword(password, c.passwordHash))) {
+    if (c?.passwordHash) await rateLimit(failKey, LOGIN_FAILS_PER_HOUR, 3600);
     return fail(c && !c.passwordHash ? "บัญชีนี้สมัครด้วย Google กรุณากดปุ่ม \"ดำเนินการต่อด้วย Google\"" : "อีเมลหรือรหัสผ่านไม่ถูกต้อง");
   }
   if (!c.isActive) return fail(QUERY_ERRORS.inactive, 403);

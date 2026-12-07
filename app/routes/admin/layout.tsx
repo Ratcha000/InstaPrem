@@ -60,7 +60,7 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
           <div className="mt-3 flex gap-2">
             <Link to="/" target="_blank" className="btn-outline min-h-9 flex-1 text-xs">ดูหน้าร้าน</Link>
             <Form method="post" action="/admin/logout" className="flex-1">
-              <button className="btn-ghost min-h-9 w-full text-xs">ออกจากระบบ</button>
+              <button className="btn-ghost min-h-9 w-full text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700">ออกจากระบบ</button>
             </Form>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, exists, gte, like, lte, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { stockCounts } from "./orders.server";
+import { SLUG_MAX } from "./limits";
 
 export type ProductCard = {
   id: number;
@@ -151,6 +152,7 @@ export function slugify(input: string): string {
     .trim()
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+    .slice(0, SLUG_MAX) // ลิงก์ไม่ยาวเกิน (ชื่อยาวมาก ๆ ทำให้ URL ยาวผิดปกติ)
     .replace(/^-+|-+$/g, "");
   return s || `item-${Date.now().toString(36)}`;
 }

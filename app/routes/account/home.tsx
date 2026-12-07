@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useFetcher } from "react-router";
+import { Link, useFetcher, useSearchParams } from "react-router";
 import type { Route } from "./+types/home";
 import type { loader as itemLoader } from "./item";
 import { requireCustomer } from "~/lib/auth.server";
@@ -9,11 +9,16 @@ import { ordersByCustomer, purchasesByCustomer } from "~/lib/tickets.server";
 import { ProductImage, StatusBadge, TicketStatusBadge, formatDate } from "~/components/ui";
 import { CredentialList } from "~/components/credential";
 import { Icon } from "~/components/icons";
+import { Pagination } from "~/components/pagination";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const customer = await requireCustomer(request);
-  const [items, orders] = await Promise.all([purchasesByCustomer(customer.id), ordersByCustomer(customer.id)]);
-  return { items, orders: orders.filter((o) => o.status !== "paid") };
+  const sp = new URL(request.url).searchParams;
+  const page = Number(sp.get("page")) || 1;
+  const catParam = sp.get("cat");
+  const categoryId = catParam != null && /^\d+$/.test(catParam) ? Number(catParam) : undefined;
+  const [purchases, orders] = await Promise.all([purchasesByCustomer(customer.id, { page, categoryId }), ordersByCustomer(customer.id)]);
+  return { ...purchases, categoryId: categoryId ?? null, orders: orders.filter((o) => o.status !== "paid") };
 }
 
 export function meta() {
@@ -82,7 +87,24 @@ function groupItems(items: Item[]): DayGroup[] {
 const reportable = (i: Item) => !i.ticket || isClosed(i.ticket.status);
 
 export default function AccountHome({ loaderData }: Route.ComponentProps) {
-  const { items, orders } = loaderData;
+  const { items, orders, page, pages, categories, categoryId } = loaderData;
+  const [sp] = useSearchParams();
+  /** ลิงก์ที่คง filter เดิมไว้ */
+  const href = (next: { page?: number; cat?: number | null }) => {
+    const q = new URLSearchParams(sp);
+    if ("cat" in next) {
+      q.delete("page");
+      if (next.cat == null) q.delete("cat");
+      else q.set("cat", String(next.cat));
+    }
+    if (next.page != null) {
+      if (next.page <= 1) q.delete("page");
+      else q.set("page", String(next.page));
+    }
+    const str = q.toString();
+    return str ? `?${str}` : "?";
+  };
+  const allCount = categories.reduce((n, c) => n + c.n, 0);
   const days = useMemo(() => groupItems(items), [items]);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -177,7 +199,7 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
 
       <section>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-          <h2 className="font-semibold">สินค้าที่ซื้อแล้ว ({items.length})</h2>
+          <h2 className="font-semibold">สินค้าที่ซื้อแล้ว</h2>
           {items.length > 0 &&
             (selecting ? (
               <button type="button" onClick={stopSelecting} className="btn-ghost min-h-9 text-sm">
@@ -189,7 +211,25 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
               </button>
             ))}
         </div>
-        {!items.length && (
+        {categories.length > 1 && (
+          <nav aria-label="กรองตามหมวดหมู่" className="-mx-1 mb-4 flex gap-2 overflow-x-auto px-1 pb-1">
+            <CategoryChip to={href({ cat: null })} active={categoryId == null} label="ทั้งหมด" n={allCount} />
+            {categories.map((c) => (
+              <CategoryChip key={c.id} to={href({ cat: c.id })} active={categoryId === c.id} label={c.name} n={c.n} />
+            ))}
+          </nav>
+        )}
+        {!items.length && categoryId != null && (
+          <div className="card py-12 text-center text-slate-500">
+            ไม่มีสินค้าในหมวดนี้
+            <div className="mt-4">
+              <Link to={href({ cat: null })} className="btn-outline">
+                ดูทั้งหมด
+              </Link>
+            </div>
+          </div>
+        )}
+        {!items.length && categoryId == null && (
           <div className="card py-12 text-center text-slate-500">
             ยังไม่มีสินค้า
             <div className="mt-4">
@@ -261,6 +301,7 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
             </div>
           ))}
         </div>
+        {pages > 1 && <Pagination page={page} pages={pages} href={(p) => href({ page: p })} />}
       </section>
 
       {selecting && (
@@ -305,6 +346,24 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
     </div>
   );
 }
+
+function CategoryChip({ to, active, label, n }: { to: string; active: boolean; label: string; n: number }) {
+  return (
+    <Link
+      to={to}
+      preventScrollReset
+      aria-current={active ? "page" : undefined}
+      className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm ${
+        active
+          ? "border-brand-600 bg-brand-600 font-semibold text-white"
+          : "border-slate-200 bg-white text-slate-700 hover:border-brand-400"
+      }`}
+    >
+      {label} <span className={active ? "text-white/80" : "text-slate-400"}>{n}</span>
+    </Link>
+  );
+}
+
 
 function ItemRow({
   item: i,

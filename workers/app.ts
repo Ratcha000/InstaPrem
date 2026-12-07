@@ -1,4 +1,5 @@
 import { createRequestHandler } from "react-router";
+import { withSecurityHeaders } from "../app/lib/security-headers";
 
 const requestHandler = createRequestHandler(
   () => import("virtual:react-router/server-build"),
@@ -7,7 +8,8 @@ const requestHandler = createRequestHandler(
 
 export default {
   async fetch(request) {
-    return requestHandler(request);
+    const response = await requestHandler(request);
+    return withSecurityHeaders(request, response, { dev: import.meta.env.DEV });
   },
   /** Cron ทุก 5 นาที: ยกเลิกออเดอร์ค้างจ่าย + คืนสต็อก */
   async scheduled(_controller, _env, ctx) {

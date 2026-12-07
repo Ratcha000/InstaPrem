@@ -1,7 +1,8 @@
 import { env, waitUntil } from "cloudflare:workers";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gt, inArray } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { decryptJson, randomCode, randomToken } from "./crypto.server";
+import { isUniqueError } from "./db-errors";
 import { formatBaht } from "./money";
 import { notifyAdmin } from "./notify.server";
 import { getSettings } from "./settings.server";
@@ -9,6 +10,10 @@ import { verifySlip } from "./slip.server";
 import { putImage } from "./storage.server";
 
 export const MAX_QTY_PER_ITEM = 10;
+/** ลูกค้า 1 คนมีออเดอร์ที่ยังไม่ชำระ (และยังไม่หมดเวลา) ได้พร้อมกันกี่ออเดอร์ — กันการกักสต็อก */
+export const MAX_PENDING_ORDERS = 2;
+/** กดสั่งซื้อซ้ำภายในช่วงนี้ (ดับเบิลคลิก / ส่งฟอร์มซ้ำ) → พาไปออเดอร์เดิมแทนการสร้างใหม่ */
+const DUPLICATE_WINDOW_MS = 15_000;
 
 export type CartLine = { productId: number; qty: number };
 export type Credential = {
@@ -38,6 +43,38 @@ export function parseCart(json: unknown): CartLine[] {
 }
 
 /** จองสต็อกให้ออเดอร์ · คืนชื่อสินค้าที่ของไม่พอ (ถ้ามี) */
+const DAY_MS = 86_400_000;
+
+/**
+ * เงื่อนไข SQL: สต็อกชิ้นนี้ "ขายได้" หรือไม่ — ใช้ร่วมกันทั้งการแจก, จำนวนคงเหลือหน้าร้าน และแดชบอร์ด
+ * ขายได้ = พร้อมขาย และเหลืออายุ ≥ "ระยะเวลาใช้งาน" ของสินค้า (ลูกค้าได้ครบตามวันที่จ่าย)
+ * สินค้าที่ไม่ได้ระบุจำนวนวัน → แค่ยังไม่หมดอายุ · ชิ้นที่ไม่มีวันหมดอายุ → ขายได้เสมอ
+ * @param s alias ของตาราง stock_items · @param now placeholder ของเวลาปัจจุบัน (ms) เช่น "?4"
+ */
+export function sellableWhere(s: string, now: string) {
+  return `${s}.status = 'available' AND (${s}.expires_at IS NULL OR ${s}.expires_at > ${now} + COALESCE((SELECT duration_days FROM products WHERE products.id = ${s}.product_id), 0) * ${DAY_MS})`;
+}
+
+/** ลำดับการแจก: หมดอายุเร็วสุดก่อน (FEFO) · ไม่มีวันหมดอายุไว้ท้ายสุด · วันเดียวกันเอาที่เติมก่อน */
+const FEFO_ORDER = (s: string) => `ORDER BY (${s}.expires_at IS NULL), ${s}.expires_at, ${s}.id`;
+
+/**
+ * สต็อกที่ยัง "พร้อมขาย" แต่ระบบจะไม่แจก เพราะอายุเหลือไม่พอ (หรือหมดอายุแล้ว) — แยกตามสินค้า
+ * ไว้เตือนแอดมินให้ย้ายไปขายเป็นสินค้าระยะสั้นกว่า หรือปิดทิ้ง
+ */
+export async function unsellableSummary(productId?: number) {
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.name, p.duration_days AS days, COUNT(*) AS n,
+            SUM(CASE WHEN si.expires_at <= ?1 THEN 1 ELSE 0 END) AS expired
+     FROM stock_items si JOIN products p ON p.id = si.product_id
+     WHERE si.status = 'available' AND NOT (${sellableWhere("si", "?1")}) ${productId ? "AND p.id = ?2" : ""}
+     GROUP BY p.id ORDER BY n DESC LIMIT 20`,
+  )
+    .bind(Date.now(), ...(productId ? [productId] : []))
+    .all<{ id: number; name: string; days: number | null; n: number; expired: number }>();
+  return results;
+}
+
 async function reserveStock(orderId: number, lines: { productId: number; qty: number; name: string }[]) {
   const now = Date.now();
   const results = await env.DB.batch(
@@ -45,9 +82,9 @@ async function reserveStock(orderId: number, lines: { productId: number; qty: nu
       env.DB.prepare(
         `UPDATE stock_items SET status = 'reserved', order_id = ?1
          WHERE id IN (
-           SELECT id FROM stock_items
-           WHERE product_id = ?2 AND status = 'available' AND (expires_at IS NULL OR expires_at > ?4)
-           ORDER BY id LIMIT ?3
+           SELECT si.id FROM stock_items si
+           WHERE si.product_id = ?2 AND ${sellableWhere("si", "?4")}
+           ${FEFO_ORDER("si")} LIMIT ?3
          )`,
       ).bind(orderId, l.productId, l.qty, now),
     ),
@@ -96,9 +133,9 @@ export async function stockCounts(productIds?: number[]): Promise<Map<number, nu
   const now = Date.now();
   const where = productIds?.length ? `AND product_id IN (${productIds.map(() => "?").join(",")})` : "";
   const { results } = await env.DB.prepare(
-    `SELECT product_id AS id, COUNT(*) AS n FROM stock_items
-     WHERE status = 'available' AND (expires_at IS NULL OR expires_at > ?) ${where}
-     GROUP BY product_id`,
+    `SELECT si.product_id AS id, COUNT(*) AS n FROM stock_items si
+     WHERE ${sellableWhere("si", "?1")} ${where.replace("product_id", "si.product_id")}
+     GROUP BY si.product_id`,
   )
     .bind(now, ...(productIds ?? []))
     .all<{ id: number; n: number }>();
@@ -112,20 +149,40 @@ export async function createOrder(input: { email: string; customerId: number; li
   const subtotal = quoted.reduce((s, q) => s + q.lineTotal, 0);
 
   const db = getDb();
-  const [order] = await db
-    .insert(schema.orders)
-    .values({
-      code: `OD${randomCode(8)}`,
-      token: randomToken(24),
-      email: input.email,
-      customerId: input.customerId,
+  const now = Date.now();
+  const token = randomToken(24);
+  // เช็คจำนวนออเดอร์ค้างจ่าย + กดซ้ำ แล้ว insert ในคำสั่งเดียว (atomic) — คำขอที่ยิงมาพร้อมกันจะไม่หลุดผ่านทั้งคู่
+  const inserted = await env.DB.prepare(
+    `INSERT INTO orders (code, token, email, customer_id, subtotal, total, accepted_terms_at, expires_at, ip)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8
+     WHERE (SELECT COUNT(*) FROM orders WHERE customer_id = ?4 AND status = 'pending' AND expires_at > ?6) < ?9
+       AND NOT EXISTS (SELECT 1 FROM orders WHERE customer_id = ?4 AND status = 'pending' AND expires_at > ?6 AND created_at > ?10)
+     RETURNING id`,
+  )
+    .bind(
+      `OD${randomCode(8)}`,
+      token,
+      input.email,
+      input.customerId,
       subtotal,
-      total: subtotal,
-      acceptedTermsAt: Date.now(),
-      expiresAt: Date.now() + settings.orderTimeoutMinutes * 60_000,
-      ip: input.ip,
-    })
-    .returning();
+      now,
+      now + settings.orderTimeoutMinutes * 60_000,
+      input.ip,
+      MAX_PENDING_ORDERS,
+      now - DUPLICATE_WINDOW_MS,
+    )
+    .first<{ id: number }>();
+
+  if (!inserted) {
+    const pending = await pendingOrders(input.customerId);
+    const recent = pending.at(0);
+    if (recent && recent.createdAt > now - DUPLICATE_WINDOW_MS) return { duplicate: recent } as const;
+    return {
+      error: `คุณมีคำสั่งซื้อที่ยังไม่ได้ชำระ ${pending.length} รายการ กรุณาชำระเงินหรือยกเลิกคำสั่งซื้อเดิมก่อน (คำสั่งซื้อที่ไม่ชำระจะยกเลิกเองเมื่อหมดเวลา)`,
+      pending,
+    } as const;
+  }
+  const order = { id: inserted.id, token };
 
   const short = await reserveStock(
     order.id,
@@ -146,6 +203,27 @@ export async function createOrder(input: { email: string; customerId: number; li
     })),
   );
   return { order } as const;
+}
+
+/** ออเดอร์ที่ยังไม่ชำระและยังไม่หมดเวลาของลูกค้า (ใหม่สุดก่อน) */
+export async function pendingOrders(customerId: number) {
+  return getDb()
+    .select({ code: schema.orders.code, token: schema.orders.token, total: schema.orders.total, expiresAt: schema.orders.expiresAt, createdAt: schema.orders.createdAt })
+    .from(schema.orders)
+    .where(and(eq(schema.orders.customerId, customerId), eq(schema.orders.status, "pending"), gt(schema.orders.expiresAt, Date.now())))
+    .orderBy(desc(schema.orders.id));
+}
+
+/** ลูกค้ายกเลิกออเดอร์ที่ยังไม่ชำระเอง → คืนสต็อกทันที (ไม่แตะออเดอร์ที่ส่งสลิปแล้วหรือชำระแล้ว) */
+export async function cancelPendingOrder(orderId: number) {
+  const res = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE stock_items SET status = 'available', order_id = NULL
+       WHERE order_id = ?1 AND status = 'reserved' AND EXISTS (SELECT 1 FROM orders WHERE id = ?1 AND status = 'pending')`,
+    ).bind(orderId),
+    env.DB.prepare(`UPDATE orders SET status = 'cancelled' WHERE id = ? AND status = 'pending'`).bind(orderId),
+  ]);
+  return (res[1].meta.changes ?? 0) > 0;
 }
 
 /** เรียกจาก cron และตอนเปิดหน้าออเดอร์: ออเดอร์ค้างจ่ายเกินเวลา → expired + คืนสต็อก */
@@ -197,8 +275,8 @@ async function ensureReserved(orderId: number): Promise<{ ok: true } | { ok: fal
     need.map((l) =>
       env.DB.prepare(
         `UPDATE stock_items SET status = 'reserved', order_id = ?1
-         WHERE id IN (SELECT id FROM stock_items WHERE product_id = ?2 AND status = 'available'
-           AND (expires_at IS NULL OR expires_at > ?4) ORDER BY id LIMIT ?3)`,
+         WHERE id IN (SELECT si.id FROM stock_items si WHERE si.product_id = ?2 AND ${sellableWhere("si", "?4")}
+           ${FEFO_ORDER("si")} LIMIT ?3)`,
       ).bind(orderId, l.productId, l.qty, now),
     ),
   );
@@ -280,7 +358,8 @@ export async function submitSlip(
   try {
     await db.insert(schema.payments).values(record);
   } catch (e) {
-    if (String(e).includes("UNIQUE")) {
+    if (isUniqueError(e)) {
+      // สลิปนี้เคยใช้ชำระแล้ว — บันทึกไว้ (โดยไม่ใส่ transRef) ให้แอดมินเห็นในประวัติ และรูปไม่ค้างแบบไม่มีเจ้าของ
       await db.insert(schema.payments).values({ ...record, transRef: null, result: "failed", reason: "สลิปนี้ถูกใช้ไปแล้ว" });
       return { status: "failed", message: "สลิปนี้ถูกใช้ไปแล้ว" };
     }

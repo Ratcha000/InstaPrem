@@ -4,10 +4,10 @@ import { renderSVG } from "uqr";
 import type { Route } from "./+types/order";
 import { desc, eq } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
-import { getCustomer } from "~/lib/auth.server";
+import { maskEmail, requireOrderOwner } from "~/lib/order-access.server";
 import { cart } from "~/lib/cart";
 import { formatBaht } from "~/lib/money";
-import { getDelivery, getOrderByToken, submitSlip } from "~/lib/orders.server";
+import { cancelPendingOrder, getDelivery, submitSlip } from "~/lib/orders.server";
 import { promptPayPayload } from "~/lib/promptpay";
 import { rateLimit } from "~/lib/rate-limit.server";
 import { getSettings } from "~/lib/settings.server";
@@ -20,11 +20,16 @@ import { CredentialList } from "~/components/credential";
 import { credentialText } from "~/lib/credential-text";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
-  const found = await getOrderByToken(params.token);
-  if (!found) throw data("ไม่พบคำสั่งซื้อ", { status: 404 });
-  const { order, items } = found;
-  const customer = await getCustomer(request);
+  // ต้องเป็นเจ้าของที่ login อยู่เท่านั้น (ลิงก์หลุดไปถึงคนอื่นก็ดูรหัสไม่ได้)
+  const found = await requireOrderOwner(request, params.token);
+  if (found.legacy) {
+    return { locked: true as const, code: found.order.code, maskedEmail: maskEmail(found.order.email), googleLinked: found.customer.googleLinked };
+  }
+  const { order, items, customer } = found;
+  const s = await getSettings();
   const base = {
+    locked: false as const,
+    contactLine: s.contactLine,
     order: {
       code: order.code,
       email: order.email,
@@ -36,13 +41,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     },
     items: items.map((i) => ({ name: i.productName, qty: i.qty, unitPrice: i.unitPrice })),
     /** เจ้าของออเดอร์ที่ login อยู่ → แจ้งปัญหาสินค้าแต่ละชิ้นได้ */
-    isOwner: !!customer && order.customerId === customer.id,
+    isOwner: true,
   };
 
   if (order.status === "paid") {
     const [delivery, tickets] = await Promise.all([
       getDelivery(order.id),
-      base.isOwner && customer ? latestTicketsForOrder(customer.id, order.id) : null,
+      latestTicketsForOrder(customer.id, order.id),
     ]);
     return {
       ...base,
@@ -53,7 +58,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     };
   }
 
-  const s = await getSettings();
   const [last] = await getDb()
     .select({ result: schema.payments.result, reason: schema.payments.reason })
     .from(schema.payments)
@@ -75,27 +79,65 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
-  return [{ title: `คำสั่งซื้อ ${loaderData?.order.code ?? ""}` }, { name: "robots", content: "noindex" }];
+  const code = loaderData?.locked ? loaderData.code : (loaderData?.order.code ?? "");
+  return [{ title: `คำสั่งซื้อ ${code}` }, { name: "robots", content: "noindex" }];
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
-  const found = await getOrderByToken(params.token);
-  if (!found) throw data("ไม่พบคำสั่งซื้อ", { status: 404 });
+  const found = await requireOrderOwner(request, params.token);
+  if (found.legacy) throw data("ไม่มีสิทธิ์ทำรายการกับคำสั่งซื้อนี้", { status: 403 });
   const { order } = found;
-  if (!["pending", "expired", "reviewing"].includes(order.status)) {
+  const form = await request.formData();
+  if (form.get("intent") === "cancel") {
+    // ยกเลิกได้เฉพาะออเดอร์ที่ยังไม่ได้ส่งสลิป
+    if (!(await cancelPendingOrder(order.id))) {
+      return { status: "failed" as const, message: "ยกเลิกไม่ได้ เพราะคำสั่งซื้อนี้ไม่อยู่ในสถานะรอชำระเงินแล้ว" };
+    }
+    return { status: "cancelled" as const };
+  }
+  // หมดเวลาแล้ว = ยกเลิกและคืนสต็อกไปแล้ว → ไม่รับสลิป (ต้องสั่งใหม่ หรือติดต่อร้านถ้าโอนไปแล้ว)
+  if (order.status === "expired") {
+    return { status: "failed" as const, message: "หมดเวลาชำระเงินแล้ว คำสั่งซื้อนี้ถูกยกเลิกและคืนสินค้าเข้าสต็อกแล้ว" };
+  }
+  if (!["pending", "reviewing"].includes(order.status)) {
     return { status: "failed" as const, message: "คำสั่งซื้อนี้ไม่สามารถชำระเงินได้แล้ว" };
   }
   if (!(await rateLimit(`slip:${order.id}`, 8, 3600))) {
     return { status: "failed" as const, message: "อัปโหลดสลิปบ่อยเกินไป กรุณารอสักครู่หรือติดต่อร้าน" };
   }
-  const form = await request.formData();
   const file = form.get("slip");
   if (!(file instanceof File) || !file.size) return { status: "failed" as const, message: "กรุณาเลือกรูปสลิป" };
   return submitSlip(order, file);
 }
 
 export default function OrderPage({ loaderData, actionData }: Route.ComponentProps) {
-  const { order, items, delivery, payment, lastError, isOwner } = loaderData;
+  if (loaderData.locked) return <LegacyOrder code={loaderData.code} maskedEmail={loaderData.maskedEmail} googleLinked={loaderData.googleLinked} />;
+  return <OrderView loaderData={loaderData} actionData={actionData} />;
+}
+
+/** ออเดอร์ก่อนมีระบบสมาชิก ที่ยังไม่ได้ผูกกับบัญชีนี้ */
+function LegacyOrder({ code, maskedEmail, googleLinked }: { code: string; maskedEmail: string; googleLinked: boolean }) {
+  return (
+    <div className="mx-auto max-w-md py-10 text-center">
+      <Icon name="lock" className="mx-auto h-10 w-10 text-slate-400" />
+      <h1 className="mt-3 text-lg font-bold">คำสั่งซื้อ {code}</h1>
+      <p className="mt-2 text-sm text-slate-600">
+        คำสั่งซื้อนี้สั่งด้วยอีเมล <b className="break-all">{maskedEmail}</b> ก่อนมีระบบสมาชิก
+        <br />
+        {googleLinked
+          ? "บัญชีที่คุณใช้อยู่เป็นคนละอีเมลกับคำสั่งซื้อนี้"
+          : "เพื่อความปลอดภัย กรุณาเข้าสู่ระบบด้วย Google โดยใช้อีเมลเดียวกับที่สั่งซื้อ แล้วเปิดลิงก์นี้อีกครั้ง"}
+      </p>
+      <p className="mt-2 text-xs text-slate-500">หากเข้าไม่ได้ กรุณาติดต่อร้านพร้อมเลขคำสั่งซื้อ</p>
+      <Link to="/account" className="btn-outline mt-6">บัญชีของฉัน</Link>
+    </div>
+  );
+}
+
+type OrderData = Exclude<Route.ComponentProps["loaderData"], { locked: true }>;
+
+function OrderView({ loaderData, actionData }: { loaderData: OrderData; actionData: Route.ComponentProps["actionData"] }) {
+  const { order, items, delivery, payment, lastError, isOwner, contactLine } = loaderData;
   const [sp, setSp] = useSearchParams();
   const revalidator = useRevalidator();
 
@@ -126,6 +168,7 @@ export default function OrderPage({ loaderData, actionData }: Route.ComponentPro
       {order.status === "pending" && payment && (
         <Payment order={order} payment={payment} error={actionData?.status === "failed" ? actionData.message : lastError} />
       )}
+      {order.status === "pending" && isOwner && <CancelOrder />}
       {order.status === "reviewing" && (
         <div className="space-y-4">
           <Alert kind="info">
@@ -136,13 +179,18 @@ export default function OrderPage({ loaderData, actionData }: Route.ComponentPro
           {payment && <SlipForm error={actionData?.status === "failed" ? actionData.message : null} again />}
         </div>
       )}
-      {order.status === "expired" && payment && (
+      {order.status === "expired" && (
         <div className="space-y-4">
           <Alert kind="warn">
-            คำสั่งซื้อหมดเวลาชำระเงินแล้ว หากคุณ<b>โอนเงินไปแล้ว</b> สามารถอัปโหลดสลิปด้านล่างได้ ระบบจะพยายามจองสินค้าให้อีกครั้ง
+            <b>หมดเวลาชำระเงินแล้ว</b>
+            <br />
+            คำสั่งซื้อนี้ถูกยกเลิก และสินค้าถูกคืนเข้าสต็อกแล้ว กรุณาสั่งซื้อใหม่
+            <br />
+            <span className="text-xs">
+              หากคุณโอนเงินไปแล้ว กรุณาติดต่อร้านพร้อมเลขคำสั่งซื้อ {order.code} และสลิป{contactLine ? ` (${contactLine})` : ""}
+            </span>
           </Alert>
-          <SlipForm error={actionData?.status === "failed" ? actionData.message : null} />
-          <Link to="/products" className="btn-outline w-full">สั่งซื้อใหม่</Link>
+          <Link to="/products" className="btn-primary w-full">สั่งซื้อใหม่</Link>
         </div>
       )}
       {order.status === "cancelled" && <Alert kind="error">คำสั่งซื้อนี้ถูกยกเลิกแล้ว หากมีข้อสงสัยกรุณาติดต่อร้าน</Alert>}
@@ -172,7 +220,7 @@ export default function OrderPage({ loaderData, actionData }: Route.ComponentPro
   );
 }
 
-type LoaderData = Route.ComponentProps["loaderData"];
+type LoaderData = OrderData;
 
 function Payment({ order, payment, error }: { order: LoaderData["order"]; payment: NonNullable<LoaderData["payment"]>; error: string | null }) {
   const revalidator = useRevalidator();
@@ -212,6 +260,23 @@ function Payment({ order, payment, error }: { order: LoaderData["order"]; paymen
       </div>
       <SlipForm error={error} />
     </div>
+  );
+}
+
+function CancelOrder() {
+  const busy = useNavigation().state === "submitting";
+  return (
+    <Form
+      method="post"
+      className="mt-3 text-center"
+      onSubmit={(e) => {
+        if (!confirm("ยกเลิกคำสั่งซื้อนี้? (ถ้าโอนเงินแล้ว ให้อัปโหลดสลิปแทน ห้ามยกเลิก)")) e.preventDefault();
+      }}
+    >
+      <button name="intent" value="cancel" className="text-sm text-slate-500 underline hover:text-rose-600" disabled={busy}>
+        ยกเลิกคำสั่งซื้อนี้
+      </button>
+    </Form>
   );
 }
 

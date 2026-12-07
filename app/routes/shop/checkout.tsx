@@ -48,8 +48,13 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   const result = await createOrder({ email: customer.email, customerId: customer.id, lines, ip });
-  if ("error" in result) return data({ error: result.error }, { status: 409 });
   const fromCart = form.get("source") === "cart" ? "?clear=1" : "";
+  // กดสั่งซื้อซ้ำ (ดับเบิลคลิก / ส่งฟอร์มซ้ำ) → ไปออเดอร์ที่เพิ่งสร้างแทน
+  if (result.duplicate) return redirect(`/order/${result.duplicate.token}${fromCart}`);
+  if ("error" in result) {
+    const pending = (result.pending ?? []).map((p) => ({ code: p.code, token: p.token, total: p.total, expiresAt: p.expiresAt }));
+    return data({ error: result.error, pending }, { status: 409 });
+  }
   return redirect(`/order/${result.order.token}${fromCart}`);
 }
 
@@ -116,7 +121,23 @@ export default function Checkout({ loaderData, actionData }: Route.ComponentProp
           </span>
         </label>
         <Turnstile siteKey={siteKey} />
-        {actionData?.error && <Alert kind="error">{actionData.error}</Alert>}
+        {actionData?.error && (
+          <Alert kind="error">
+            {actionData.error}
+            {"pending" in actionData && actionData.pending.length ? (
+              <ul className="mt-2 space-y-1">
+                {actionData.pending.map((p) => (
+                  <li key={p.code}>
+                    <Link to={`/order/${p.token}`} className="font-semibold underline">
+                      {p.code} · {formatBaht(p.total)}
+                    </Link>{" "}
+                    — ไปชำระเงินหรือยกเลิก
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </Alert>
+        )}
         <button className="btn-primary w-full" disabled={submitting || !items?.length || overStock}>
           {submitting ? "กำลังสร้างคำสั่งซื้อ…" : `ยืนยันและไปหน้าชำระเงิน ${formatBaht(total)}`}
         </button>

@@ -11,6 +11,9 @@ export function parseDate(input: string): number | null {
   else return null;
   if (y > 2400) y -= 543; // พ.ศ.
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  // วันที่ต้องมีจริงในเดือนนั้น — 31/02 หรือ 29/02 ในปีที่ไม่ใช่อธิกสุรทิน ต้องไม่ถูกเลื่อนไปเดือนถัดไปแบบเงียบ ๆ
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
   return Date.UTC(y, m - 1, d, 23, 59, 59) - 7 * 3600_000;
 }
 
@@ -23,6 +26,7 @@ export type ParsedStock = { credential: Credential; expiresAt: number | null };
 export function parseStockLines(
   text: string,
   defaults: { profile?: string; expiresAt?: number | null },
+  now = Date.now(),
 ): { items: ParsedStock[]; errors: string[] } {
   const items: ParsedStock[] = [];
   const errors: string[] = [];
@@ -35,8 +39,12 @@ export function parseStockLines(
     let expiresAt = defaults.expiresAt ?? null;
     if (exp) {
       const d = parseDate(exp);
-      if (d == null) return errors.push(`บรรทัด ${idx + 1}: วันหมดอายุ "${exp}" ไม่ถูกต้อง`);
+      if (d == null) return errors.push(`บรรทัด ${idx + 1}: วันหมดอายุ "${exp}" ไม่ถูกต้อง (ไม่มีวันนี้ในปฏิทิน หรือรูปแบบผิด)`);
       expiresAt = d;
+    }
+    // สต็อกที่หมดอายุแล้วขายไม่ได้ตลอดไป → ไม่รับเข้า กันพิมพ์ปีผิด (เช่น 2025 แทน 2026)
+    if (expiresAt != null && expiresAt < now) {
+      return errors.push(`บรรทัด ${idx + 1}: วันหมดอายุ${exp ? ` "${exp}"` : "เริ่มต้น"} ผ่านมาแล้ว`);
     }
     const credential: Credential = { email };
     if (password) credential.password = password;

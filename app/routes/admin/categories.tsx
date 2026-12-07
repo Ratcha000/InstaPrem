@@ -6,6 +6,8 @@ import { APP_PRESETS } from "~/lib/app-presets";
 import { audit, diff } from "~/lib/audit.server";
 import { requireAdmin } from "~/lib/auth.server";
 import { slugify } from "~/lib/catalog.server";
+import { CATEGORY_NAME_MAX, SLUG_MAX } from "~/lib/limits";
+import { isUniqueError } from "~/lib/db-errors";
 import { can } from "~/lib/permissions";
 import { deleteObject, putImage } from "~/lib/storage.server";
 import { Alert, CategoryLogo, imgUrl } from "~/components/ui";
@@ -47,6 +49,8 @@ export async function action({ request }: Route.ActionArgs) {
   const intent = form.get("intent");
   const id = Number(form.get("id"));
   const name = String(form.get("name") ?? "").trim();
+  if (name.length > CATEGORY_NAME_MAX) return data({ error: `ชื่อหมวดยาวเกินไป (สูงสุด ${CATEGORY_NAME_MAX} ตัวอักษร)` }, { status: 400 });
+  let uploaded: string | undefined; // โลโก้ที่อัปโหลดในคำขอนี้ — ลบทิ้งถ้าบันทึกไม่สำเร็จ
 
   try {
     if (intent === "presets") {
@@ -61,7 +65,7 @@ export async function action({ request }: Route.ActionArgs) {
     }
     if (intent === "create") {
       if (!name) return data({ error: "กรุณากรอกชื่อแอป/หมวดหมู่" }, { status: 400 });
-      const icon = await uploadLogo(form);
+      const icon = (uploaded = await uploadLogo(form));
       const [c] = await db.insert(schema.categories).values({ name, icon, slug: slugify(String(form.get("slug") || name)), sortOrder: await nextSort() }).returning();
       await audit(admin, request, { action: "create", entity: "category", entityId: c.id, summary: `เพิ่มหมวด ${name}`, after: { name, slug: c.slug } });
       return { ok: `เพิ่มหมวด “${name}” แล้ว` };
@@ -70,7 +74,7 @@ export async function action({ request }: Route.ActionArgs) {
       if (!name) return data({ error: "กรุณากรอกชื่อหมวดหมู่" }, { status: 400 });
       const [old] = await db.select().from(schema.categories).where(eq(schema.categories.id, id));
       if (!old) return data({ error: "ไม่พบหมวด" }, { status: 404 });
-      const logo = await uploadLogo(form);
+      const logo = (uploaded = await uploadLogo(form));
       const removeLogo = form.get("removeLogo") === "on";
       const next = {
         name,
@@ -100,7 +104,8 @@ export async function action({ request }: Route.ActionArgs) {
       return null;
     }
   } catch (e) {
-    if (String(e).includes("UNIQUE")) return data({ error: "ชื่อลิงก์ (slug) ซ้ำกับหมวดอื่น" }, { status: 400 });
+    if (uploaded) await deleteObject(uploaded).catch(() => {});
+    if (isUniqueError(e)) return data({ error: "ชื่อลิงก์ (slug) ซ้ำกับหมวดอื่น" }, { status: 400 });
     if (e instanceof Error && /รองรับ|ใหญ่เกิน/.test(e.message)) return data({ error: e.message }, { status: 400 });
     throw e;
   }
@@ -142,7 +147,7 @@ export default function Categories({ loaderData, actionData }: Route.ComponentPr
       {canEdit && (
         <Form method="post" encType="multipart/form-data" className="card space-y-3 p-4" key={`c-${okKey}`}>
           <h2 className="font-semibold">เพิ่มแอปอื่น</h2>
-          <input name="name" required placeholder="ชื่อแอป เช่น Netflix" className="input" />
+          <input name="name" required maxLength={CATEGORY_NAME_MAX} placeholder="ชื่อแอป เช่น Netflix" className="input" />
           <ImageInput name="logo" maxSize={256} aspect={1} rounded />
           <button name="intent" value="create" className="btn-primary w-full" disabled={busy}>เพิ่ม</button>
         </Form>
@@ -173,8 +178,8 @@ export default function Categories({ loaderData, actionData }: Route.ComponentPr
                 <details>
                   <summary className="cursor-pointer text-sm text-brand-700">แก้ไข</summary>
                   <div className="mt-3 space-y-3">
-                    <input name="name" defaultValue={c.name} required className="input" aria-label="ชื่อ" />
-                    <input name="slug" defaultValue={c.slug} className="input text-xs" aria-label="ชื่อลิงก์ (slug)" />
+                    <input name="name" defaultValue={c.name} required maxLength={CATEGORY_NAME_MAX} className="input" aria-label="ชื่อ" />
+                    <input name="slug" defaultValue={c.slug} maxLength={SLUG_MAX} className="input text-xs" aria-label="ชื่อลิงก์ (slug)" />
                     <ImageInput name="logo" current={c.icon?.startsWith("categories/") ? imgUrl(c.icon) : null} maxSize={256} aspect={1} rounded />
                     <div className="flex flex-wrap gap-4 text-sm">
                       <label className="flex items-center gap-2"><input type="checkbox" name="isActive" defaultChecked={c.isActive} className="h-4 w-4 accent-brand-600" /> แสดงหน้าร้าน</label>

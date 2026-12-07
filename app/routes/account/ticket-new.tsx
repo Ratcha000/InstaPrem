@@ -3,7 +3,7 @@ import type { Route } from "./+types/ticket-new";
 import { requireCustomer } from "~/lib/auth.server";
 import { rateLimit } from "~/lib/rate-limit.server";
 import { MAX_TICKET_BODY, MAX_TICKET_IMAGES, TICKET_RESOLUTION, TICKET_TOPICS, isTicketTopic } from "~/lib/tickets";
-import { cleanBody, createTickets, imagesFromForm, ownedStockItems } from "~/lib/tickets.server";
+import { cleanBody, createTickets, imagesFromForm, openTicketForItem, ownedStockItems } from "~/lib/tickets.server";
 import { Alert, formatDate } from "~/components/ui";
 import { MultiImageInput } from "~/components/image-input";
 
@@ -52,6 +52,11 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ error: "แจ้งปัญหาบ่อยเกินไป กรุณารอสักครู่" }, { status: 429 });
   }
   const tickets = await createTickets({ customerId: customer.id, customerEmail: customer.email, items, topic, body, files: imgs.files });
+  if (!tickets.length) {
+    // ทุกชิ้นถูกแจ้งไปแล้วระหว่างนี้ (กดส่งซ้ำ / ส่งจากอีกแท็บ) → พาไปดูเรื่องที่มีอยู่แทนการสร้างซ้ำ
+    const existing = items.length === 1 ? await openTicketForItem(items[0].id) : null;
+    return redirect(existing ? `/account/tickets/${existing}` : "/account/tickets");
+  }
   if (tickets.length === 1) return redirect(`/account/tickets/${tickets[0].code}`);
   return redirect(`/account/tickets?created=${tickets.length}`);
 }

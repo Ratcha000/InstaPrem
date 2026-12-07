@@ -12,9 +12,12 @@ import {
   readPending2fa,
 } from "~/lib/auth.server";
 import { decryptJson, verifyPassword } from "~/lib/crypto.server";
-import { clientIp, rateLimit } from "~/lib/rate-limit.server";
+import { clientIp, isLimited, rateLimit } from "~/lib/rate-limit.server";
 import { verifyTotp } from "~/lib/totp";
 import { Alert } from "~/components/ui";
+
+/** รหัสผ่านผิดได้กี่ครั้งต่อชั่วโมงต่อบัญชีแอดมิน (รวมทุก IP) */
+const ADMIN_FAILS_PER_HOUR = 20;
 
 export async function loader({ request }: Route.LoaderArgs) {
   if (await getAdmin(request)) throw redirect("/admin");
@@ -69,8 +72,15 @@ export async function action({ request }: Route.ActionArgs) {
   // ขั้นที่ 1: อีเมล + รหัสผ่าน
   const email = normalizeEmail(form.get("email"));
   const password = String(form.get("password") ?? "");
+  // นอกจากจำกัดต่อ IP แล้ว ยังจำกัดรหัสผิดต่อบัญชี (รวมทุก IP) กันการเดารหัสจากหลายเครื่อง
+  // นับเฉพาะครั้งที่ผิด → แอดมินที่ใส่ถูกไม่โดนนับ · คนที่ login ค้างไว้แล้วไม่ได้รับผลกระทบ
+  const failKey = email ? `admin-login-fail:${email}` : null;
+  if (failKey && (await isLimited(failKey, ADMIN_FAILS_PER_HOUR, 3600))) {
+    return data({ error: "บัญชีนี้ใส่รหัสผ่านผิดหลายครั้ง ถูกพักการเข้าสู่ระบบชั่วคราว กรุณารอไม่เกิน 1 ชั่วโมง", step: "password" as const }, { status: 429 });
+  }
   const [admin] = email ? await db.select().from(schema.admins).where(eq(schema.admins.email, email)).limit(1) : [];
   if (!admin || !admin.isActive || !(await verifyPassword(password, admin.passwordHash))) {
+    if (admin && failKey) await rateLimit(failKey, ADMIN_FAILS_PER_HOUR, 3600);
     if (admin) await audit(admin, request, { action: "login_failed", entity: "auth", entityId: admin.id, summary: admin.isActive ? "รหัสผ่านไม่ถูกต้อง" : "บัญชีถูกระงับพยายามเข้าสู่ระบบ" });
     return data({ error: "อีเมลหรือรหัสผ่านไม่ถูกต้อง", step: "password" as const }, { status: 401 });
   }

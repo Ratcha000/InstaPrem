@@ -27,45 +27,105 @@ export type Ticket = typeof schema.tickets.$inferSelect;
 
 /* ------------------------- ประวัติการซื้อ ------------------------- */
 
-/** สินค้า (บัญชี) ทุกชิ้นที่ลูกค้าได้รับ พร้อมเรื่องแจ้งปัญหาล่าสุดของแต่ละชิ้น (ไม่รวมรหัส — ดึงทีละชิ้นด้วย itemDetail) */
-export async function purchasesByCustomer(customerId: number) {
-  const { results } = await env.DB.prepare(
-    `SELECT s.id, s.expires_at AS expiresAt, o.code AS orderCode, o.token AS orderToken, o.paid_at AS paidAt,
-            p.name AS productName, p.image, c.name AS categoryName,
-            t.code AS ticketCode, t.status AS ticketStatus, t.resolution AS ticketResolution, t.customer_unread AS ticketUnread,
-            (SELECT COUNT(*) FROM tickets t3 WHERE t3.stock_item_id = s.id AND t3.customer_id = ?1) AS ticketCount
-     FROM stock_items s
-     JOIN orders o ON o.id = s.order_id
-     JOIN products p ON p.id = s.product_id
-     LEFT JOIN categories c ON c.id = p.category_id
-     LEFT JOIN tickets t ON t.id = (SELECT MAX(t2.id) FROM tickets t2 WHERE t2.stock_item_id = s.id AND t2.customer_id = ?1)
-     WHERE o.customer_id = ?1 AND o.status = 'paid' AND s.status = 'sold'
-     ORDER BY o.paid_at DESC, o.id DESC, s.id
-     LIMIT 500`,
+export const ORDERS_PER_PAGE = 40;
+
+/**
+ * สินค้า (บัญชี) ที่ลูกค้าได้รับ แบ่งหน้าตาม "ออเดอร์" (ไม่ตัดกลางออเดอร์) + กรองตามหมวดได้
+ * categoryId: undefined = ทุกหมวด, 0 = ไม่มีหมวด
+ * ไม่รวมรหัส — ดึงทีละชิ้นด้วย itemDetail
+ */
+export async function purchasesByCustomer(customerId: number, opts: { page?: number; categoryId?: number } = {}) {
+  const cat = opts.categoryId;
+  const catSql = cat === undefined ? "" : cat === 0 ? "AND p.category_id IS NULL" : "AND p.category_id = ?";
+  const catArgs = cat === undefined || cat === 0 ? [] : [cat];
+  // ออเดอร์ที่มีสินค้าตรงเงื่อนไขอย่างน้อย 1 ชิ้น
+  const orderWhere = `o.customer_id = ? AND o.status = 'paid' AND EXISTS (
+      SELECT 1 FROM stock_items s JOIN products p ON p.id = s.product_id
+      WHERE s.order_id = o.id AND s.status = 'sold' ${catSql})`;
+
+  const [totals, categories] = await Promise.all([
+    env.DB.prepare(
+      `SELECT COUNT(*) AS orders,
+              (SELECT COUNT(*) FROM stock_items s JOIN orders o ON o.id = s.order_id JOIN products p ON p.id = s.product_id
+               WHERE o.customer_id = ? AND o.status = 'paid' AND s.status = 'sold' ${catSql}) AS items
+       FROM orders o WHERE ${orderWhere}`,
+    )
+      .bind(customerId, ...catArgs, customerId, ...catArgs)
+      .first<{ orders: number; items: number }>(),
+    env.DB.prepare(
+      `SELECT COALESCE(p.category_id, 0) AS id, COALESCE(MAX(c.name), 'อื่น ๆ') AS name, COUNT(*) AS n
+       FROM stock_items s
+       JOIN orders o ON o.id = s.order_id
+       JOIN products p ON p.id = s.product_id
+       LEFT JOIN categories c ON c.id = p.category_id
+       WHERE o.customer_id = ? AND o.status = 'paid' AND s.status = 'sold'
+       GROUP BY COALESCE(p.category_id, 0)
+       ORDER BY (p.category_id IS NULL), MIN(c.sort_order), name`,
+    )
+      .bind(customerId)
+      .all<{ id: number; name: string; n: number }>()
+      .then((r) => r.results),
+  ]);
+
+  const totalOrders = totals?.orders ?? 0;
+  const pages = Math.max(1, Math.ceil(totalOrders / ORDERS_PER_PAGE));
+  const page = Math.min(pages, Math.max(1, Math.floor(opts.page ?? 1)));
+
+  const { results: orderRows } = await env.DB.prepare(
+    `SELECT o.id FROM orders o WHERE ${orderWhere} ORDER BY o.paid_at DESC, o.id DESC LIMIT ? OFFSET ?`,
   )
-    .bind(customerId)
-    .all<{
-      id: number;
-      expiresAt: number | null;
-      orderCode: string;
-      orderToken: string;
-      paidAt: number | null;
-      productName: string;
-      image: string | null;
-      categoryName: string | null;
-      ticketCode: string | null;
-      ticketStatus: TicketStatus | null;
-      ticketResolution: TicketResolution | null;
-      ticketUnread: number | null;
-      ticketCount: number;
-    }>();
-  return results.map(({ ticketCode, ticketStatus, ticketResolution, ticketUnread, ticketCount, ...r }) => ({
-    ...r,
-    ticket:
-      ticketCode && ticketStatus
-        ? { code: ticketCode, status: ticketStatus, resolution: ticketResolution, unread: !!ticketUnread, count: ticketCount }
-        : null,
-  }));
+    .bind(customerId, ...catArgs, ORDERS_PER_PAGE, (page - 1) * ORDERS_PER_PAGE)
+    .all<{ id: number }>();
+  const orderIds = orderRows.map((r) => r.id);
+
+  let items: {
+    id: number;
+    expiresAt: number | null;
+    orderCode: string;
+    orderToken: string;
+    paidAt: number | null;
+    productName: string;
+    image: string | null;
+    categoryName: string | null;
+    ticketCode: string | null;
+    ticketStatus: TicketStatus | null;
+    ticketResolution: TicketResolution | null;
+    ticketUnread: number | null;
+    ticketCount: number;
+  }[] = [];
+  if (orderIds.length) {
+    const r = await env.DB.prepare(
+      `SELECT s.id, s.expires_at AS expiresAt, o.code AS orderCode, o.token AS orderToken, o.paid_at AS paidAt,
+              p.name AS productName, p.image, c.name AS categoryName,
+              t.code AS ticketCode, t.status AS ticketStatus, t.resolution AS ticketResolution, t.customer_unread AS ticketUnread,
+              (SELECT COUNT(*) FROM tickets t3 WHERE t3.stock_item_id = s.id AND t3.customer_id = ?) AS ticketCount
+       FROM stock_items s
+       JOIN orders o ON o.id = s.order_id
+       JOIN products p ON p.id = s.product_id
+       LEFT JOIN categories c ON c.id = p.category_id
+       LEFT JOIN tickets t ON t.id = (SELECT MAX(t2.id) FROM tickets t2 WHERE t2.stock_item_id = s.id AND t2.customer_id = ?)
+       WHERE o.id IN (${orderIds.map(() => "?").join(",")}) AND s.status = 'sold' ${catSql}
+       ORDER BY o.paid_at DESC, o.id DESC, s.id`,
+    )
+      .bind(customerId, customerId, ...orderIds, ...catArgs)
+      .all<(typeof items)[number]>();
+    items = r.results;
+  }
+
+  return {
+    items: items.map(({ ticketCode, ticketStatus, ticketResolution, ticketUnread, ticketCount, ...r }) => ({
+      ...r,
+      ticket:
+        ticketCode && ticketStatus
+          ? { code: ticketCode, status: ticketStatus, resolution: ticketResolution, unread: !!ticketUnread, count: ticketCount }
+          : null,
+    })),
+    page,
+    pages,
+    totalOrders,
+    totalItems: totals?.items ?? 0,
+    categories,
+  };
 }
 
 /** รายละเอียดของชิ้นเดียว (รหัสบัญชี + ประวัติแจ้งปัญหาของชิ้นนี้เท่านั้น) — null ถ้าไม่ใช่ของลูกค้าคนนี้ */
@@ -255,17 +315,19 @@ export async function createTicket(input: {
   notify?: boolean;
 }) {
   const db = getDb();
-  const [ticket] = await db
-    .insert(schema.tickets)
-    .values({
-      code: `TK${randomCode(8)}`,
-      customerId: input.customerId,
-      orderId: input.item.orderId,
-      stockItemId: input.item.id,
-      productName: input.item.productName,
-      topic: input.topic,
-    })
-    .returning();
+  // สร้างเฉพาะเมื่อสินค้าชิ้นนี้ยังไม่มีเรื่องที่เปิดอยู่ — เช็คและ insert ในคำสั่งเดียว (atomic)
+  // กันกดส่งรัว ๆ / ส่งพร้อมกันหลายแท็บ แล้วได้หลายเรื่องของชิ้นเดียวกัน
+  const code = `TK${randomCode(8)}`;
+  const created = await env.DB.prepare(
+    `INSERT INTO tickets (code, customer_id, order_id, stock_item_id, product_name, topic)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6
+     WHERE NOT EXISTS (SELECT 1 FROM tickets WHERE stock_item_id = ?4 AND status IN ('open', 'in_progress'))
+     RETURNING id`,
+  )
+    .bind(code, input.customerId, input.item.orderId, input.item.id, input.item.productName, input.topic)
+    .first<{ id: number }>();
+  if (!created) return null;
+  const ticket = { id: created.id, code };
   const images = await uploadImages(ticket.id, input.files);
   await db.insert(schema.ticketMessages).values({
     ticketId: ticket.id,
@@ -273,13 +335,17 @@ export async function createTicket(input: {
     body: input.body,
     images: JSON.stringify(images),
   });
-  if (input.notify === false) return ticket;
-  waitUntil(
-    notifyAdmin(
-      `[แจ้งปัญหา${input.item.prevCount ? ` ซ้ำครั้งที่ ${input.item.prevCount + 1}` : ""}] ${ticket.code} · ${input.item.productName} (ออเดอร์ ${input.item.orderCode})\n${TICKET_TOPICS[input.topic]} — ${input.customerEmail}`,
-    ),
-  );
+  if (input.notify !== false) waitUntil(notifyAdmin(newTicketMessage(ticket, input.item, input.topic, input.customerEmail)));
   return ticket;
+}
+
+function newTicketMessage(
+  ticket: { code: string },
+  item: { productName: string; orderCode: string; prevCount?: number },
+  topic: TicketTopic,
+  customerEmail: string,
+) {
+  return `[แจ้งปัญหา${item.prevCount ? ` ซ้ำครั้งที่ ${item.prevCount + 1}` : ""}] ${ticket.code} · ${item.productName} (ออเดอร์ ${item.orderCode})\n${TICKET_TOPICS[topic]} — ${customerEmail}`;
 }
 
 /** แจ้งปัญหาหลายชิ้นพร้อมกัน → แยกเป็นเรื่องละชิ้น (ติดตาม/ปิดเรื่องได้ทีละชิ้น) แต่แจ้งแอดมินครั้งเดียว */
@@ -291,12 +357,17 @@ export async function createTickets(input: {
   body: string;
   files: File[];
 }) {
-  const tickets = [];
+  const made: { ticket: { id: number; code: string }; item: (typeof input.items)[number] }[] = [];
   for (const item of input.items) {
-    tickets.push(await createTicket({ ...input, item, notify: input.items.length === 1 }));
+    // null = มีเรื่องเปิดอยู่แล้ว (เช่น เพิ่งส่งจากอีกแท็บ) → ข้าม
+    const ticket = await createTicket({ ...input, item, notify: false });
+    if (ticket) made.push({ ticket, item });
   }
-  if (tickets.length > 1) {
-    const lines = tickets.map((t, i) => `• ${t.code} · ${input.items[i].productName} (${input.items[i].orderCode})${input.items[i].prevCount ? ` — แจ้งซ้ำครั้งที่ ${input.items[i].prevCount! + 1}` : ""}`).join("\n");
+  const tickets = made.map((m) => m.ticket);
+  if (made.length === 1) {
+    waitUntil(notifyAdmin(newTicketMessage(made[0].ticket, made[0].item, input.topic, input.customerEmail)));
+  } else if (made.length > 1) {
+    const lines = made.map(({ ticket: t, item }) => `• ${t.code} · ${item.productName} (${item.orderCode})${item.prevCount ? ` — แจ้งซ้ำครั้งที่ ${item.prevCount + 1}` : ""}`).join("\n");
     waitUntil(notifyAdmin(`[แจ้งปัญหา ${tickets.length} ชิ้น] ${TICKET_TOPICS[input.topic]} — ${input.customerEmail}\n${lines}`));
   }
   return tickets;

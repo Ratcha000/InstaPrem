@@ -18,6 +18,24 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
+/** ช่วงที่ยอมรับของค่าตัวเลข — เช่น เวลาชำระเงินนานเกินไป = สต็อกถูกจองค้างนาน */
+const NUMBER_RANGES: Partial<Record<keyof ShopSettings, { min: number; max: number; label: string }>> = {
+  orderTimeoutMinutes: { min: 5, max: 120, label: "เวลาชำระเงิน (นาที)" },
+  lowStockThreshold: { min: 1, max: 1000, label: "แจ้งเตือนสต็อกต่ำกว่า" },
+};
+/** ความยาวสูงสุดของข้อความแต่ละช่อง */
+const TEXT_MAX: Partial<Record<keyof ShopSettings, number>> = {
+  shopName: 60,
+  tagline: 200,
+  contactLine: 200,
+  promptpayId: 30,
+  bankName: 100,
+  bankAccountNumber: 30,
+  bankAccountName: 100,
+  receiverNames: 1000,
+  termsText: 10000,
+};
+
 export async function action({ request }: Route.ActionArgs) {
   const admin = await requireAdmin(request, "settings:edit");
   const form = await request.formData();
@@ -25,7 +43,19 @@ export async function action({ request }: Route.ActionArgs) {
   for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof ShopSettings)[]) {
     const v = form.get(key);
     if (v == null) continue;
-    (values as Record<string, unknown>)[key] = typeof DEFAULT_SETTINGS[key] === "number" ? Math.max(1, Number(v) || (DEFAULT_SETTINGS[key] as number)) : String(v).trim();
+    if (typeof DEFAULT_SETTINGS[key] === "number") {
+      const n = Number(v);
+      const r = NUMBER_RANGES[key];
+      if (String(v).trim() === "" || !Number.isInteger(n) || (r && (n < r.min || n > r.max))) {
+        return { error: r ? `${r.label} ต้องเป็นจำนวนเต็ม ${r.min}–${r.max}` : `ค่า ${key} ไม่ถูกต้อง` };
+      }
+      (values as Record<string, unknown>)[key] = n;
+    } else {
+      const text = String(v).trim();
+      const max = TEXT_MAX[key] ?? 1000;
+      if (text.length > max) return { error: `ข้อความยาวเกินไป (สูงสุด ${max.toLocaleString()} ตัวอักษร)` };
+      (values as Record<string, unknown>)[key] = text;
+    }
   }
   if (values.promptpayId) {
     const digits = values.promptpayId.replace(/\D/g, "");
@@ -40,15 +70,17 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 function Field({ name, label, hint, s, textarea, type = "text" }: { name: keyof ShopSettings; label: string; hint?: string; s: ShopSettings; textarea?: boolean; type?: string }) {
+  const range = NUMBER_RANGES[name];
+  const maxLength = TEXT_MAX[name];
   return (
     <div>
       <label className="label" htmlFor={name}>{label}</label>
       {textarea ? (
-        <textarea id={name} name={name} rows={6} defaultValue={String(s[name])} className="input" />
+        <textarea id={name} name={name} rows={6} maxLength={maxLength} defaultValue={String(s[name])} className="input" />
       ) : (
-        <input id={name} name={name} type={type} defaultValue={String(s[name])} className="input" />
+        <input id={name} name={name} type={type} min={range?.min} max={range?.max} maxLength={range ? undefined : maxLength} defaultValue={String(s[name])} className="input" />
       )}
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+      {(hint || range) && <p className="mt-1 text-xs text-slate-500">{hint ?? `${range!.min}–${range!.max}`}</p>}
     </div>
   );
 }

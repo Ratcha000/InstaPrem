@@ -1,4 +1,4 @@
-import { Form, NavLink, Outlet } from "react-router";
+import { Form, Link, NavLink, Outlet } from "react-router";
 import type { Route } from "./+types/layout";
 import { requireCustomer } from "~/lib/auth.server";
 import { customerUnreadCount } from "~/lib/tickets.server";
@@ -19,6 +19,9 @@ export default function AccountLayout({ loaderData }: Route.ComponentProps) {
     `relative shrink-0 rounded-full px-4 py-2 text-sm ${isActive ? "bg-brand-600 font-semibold text-white" : "text-slate-600 hover:bg-slate-100"}`;
   return (
     <div className="mx-auto max-w-3xl">
+      <Link to="/" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700">
+        <span aria-hidden>←</span> กลับหน้าหลัก
+      </Link>
       <div className="mb-4 flex items-center gap-3">
         <Avatar name={customer.name} email={customer.email} url={customer.avatarUrl} className="h-12 w-12" />
         <div className="min-w-0 flex-1">
@@ -26,7 +29,7 @@ export default function AccountLayout({ loaderData }: Route.ComponentProps) {
           <div className="truncate text-sm text-slate-500">{customer.email}</div>
         </div>
         <Form method="post" action="/logout">
-          <button className="btn-ghost text-sm">ออกจากระบบ</button>
+          <button className="btn-ghost text-sm text-rose-600 hover:bg-rose-50 hover:text-rose-700">ออกจากระบบ</button>
         </Form>
       </div>
       <nav className="mb-5 flex gap-1 overflow-x-auto">

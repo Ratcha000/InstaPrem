@@ -22,3 +22,16 @@ export async function rateLimit(key: string, limit: number, windowSec: number): 
 export function clientIp(request: Request): string {
   return request.headers.get("CF-Connecting-IP") ?? "local";
 }
+
+/**
+ * ดูอย่างเดียวว่า key นี้ใช้โควตาในช่วงเวลาปัจจุบันครบแล้วหรือยัง (ไม่นับเพิ่ม)
+ * ใช้คู่กับ rateLimit() ที่เรียกเฉพาะตอนล้มเหลว → นับเฉพาะครั้งที่ผิด เช่น รหัสผ่านผิด
+ */
+export async function isLimited(key: string, limit: number, windowSec: number): Promise<boolean> {
+  const now = Date.now();
+  const windowStart = now - (now % (windowSec * 1000));
+  const row = await env.DB.prepare(`SELECT count FROM rate_limits WHERE key = ? AND window_start = ?`)
+    .bind(key, windowStart)
+    .first<{ count: number }>();
+  return (row?.count ?? 0) >= limit;
+}

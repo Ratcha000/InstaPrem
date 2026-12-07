@@ -34,7 +34,7 @@ export function headers({ loaderHeaders }: Route.HeadersArgs) {
 function Bell({ unread }: { unread: number }) {
   return (
     <Link to="/account/tickets" className="btn-ghost relative px-3" aria-label={unread ? `การแจ้งเตือน ${unread} รายการ` : "การแจ้งเตือน"}>
-      <Icon name="bell" className="h-6 w-6" />
+      <Icon name="megaphone" className="h-6 w-6" />
       {unread > 0 && (
         <span className="absolute right-1 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-[11px] font-bold text-white">{unread}</span>
       )}
