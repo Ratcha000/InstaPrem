@@ -13,8 +13,11 @@ export async function loader() {
   return { ...sections, counts };
 }
 
-export function headers() {
-  return { "Cache-Control": "public, max-age=30, s-maxage=30" };
+export function headers({ parentHeaders }: Route.HeadersArgs) {
+  // login อยู่ = มีข้อมูลผู้ใช้ใน header → ห้าม cache แบบสาธารณะ
+  const parent = parentHeaders.get("Cache-Control");
+  if (parent?.includes("private")) return { "Cache-Control": parent };
+  return { "Cache-Control": "public, max-age=30, s-maxage=30", Vary: "Cookie" };
 }
 
 function SectionHead({ eyebrow, title, link }: { eyebrow?: string; title: string; link?: string }) {

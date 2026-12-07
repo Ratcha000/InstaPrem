@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Form, Link, data, redirect, useNavigation } from "react-router";
 import type { Route } from "./+types/checkout";
-import { normalizeEmail } from "~/lib/auth.server";
+import { requireCustomer } from "~/lib/auth.server";
 import { publicConfig } from "~/lib/env.server";
 import { useCart } from "~/lib/cart";
 import { formatBaht } from "~/lib/money";
@@ -13,13 +13,19 @@ import { useCartQuote } from "./cart";
 import { Icon } from "~/components/icons";
 
 export async function loader({ request }: Route.LoaderArgs) {
+  const customer = await requireCustomer(request);
   const sp = new URL(request.url).searchParams;
   const buy = Number(sp.get("buy"));
   const qty = Math.min(Math.max(Number(sp.get("qty")) || 1, 1), 10);
   return {
     buyNow: Number.isInteger(buy) && buy > 0 ? { productId: buy, qty } : null,
     siteKey: publicConfig().turnstileSiteKey,
+    email: customer.email,
   };
+}
+
+export function headers() {
+  return { "Cache-Control": "private, no-store" };
 }
 
 export function meta() {
@@ -27,30 +33,28 @@ export function meta() {
 }
 
 export async function action({ request }: Route.ActionArgs) {
+  const customer = await requireCustomer(request);
   const form = await request.formData();
   const ip = clientIp(request);
-  const email = normalizeEmail(form.get("email"));
   const lines = parseCart(form.get("items"));
-  const values = { email: String(form.get("email") ?? "") };
 
-  if (!email) return data({ error: "กรุณากรอกอีเมลให้ถูกต้อง", values }, { status: 400 });
-  if (form.get("accept") !== "on") return data({ error: "กรุณายอมรับเงื่อนไขการใช้งาน", values }, { status: 400 });
-  if (!lines.length) return data({ error: "ไม่มีสินค้าในคำสั่งซื้อ", values }, { status: 400 });
-  if (!(await rateLimit(`order:${ip}`, 10, 600))) {
-    return data({ error: "สร้างคำสั่งซื้อบ่อยเกินไป กรุณารอสักครู่", values }, { status: 429 });
+  if (form.get("accept") !== "on") return data({ error: "กรุณายอมรับเงื่อนไขการใช้งาน" }, { status: 400 });
+  if (!lines.length) return data({ error: "ไม่มีสินค้าในคำสั่งซื้อ" }, { status: 400 });
+  if (!(await rateLimit(`order:${ip}`, 10, 600)) || !(await rateLimit(`order-c:${customer.id}`, 10, 600))) {
+    return data({ error: "สร้างคำสั่งซื้อบ่อยเกินไป กรุณารอสักครู่" }, { status: 429 });
   }
   if (!(await verifyTurnstile(form.get("cf-turnstile-response") as string | null, ip))) {
-    return data({ error: "ยืนยันว่าไม่ใช่บอทไม่สำเร็จ กรุณาลองใหม่", values }, { status: 400 });
+    return data({ error: "ยืนยันว่าไม่ใช่บอทไม่สำเร็จ กรุณาลองใหม่" }, { status: 400 });
   }
 
-  const result = await createOrder({ email, lines, ip });
-  if ("error" in result) return data({ error: result.error, values }, { status: 409 });
+  const result = await createOrder({ email: customer.email, customerId: customer.id, lines, ip });
+  if ("error" in result) return data({ error: result.error }, { status: 409 });
   const fromCart = form.get("source") === "cart" ? "?clear=1" : "";
   return redirect(`/order/${result.order.token}${fromCart}`);
 }
 
 export default function Checkout({ loaderData, actionData }: Route.ComponentProps) {
-  const { buyNow, siteKey } = loaderData;
+  const { buyNow, siteKey, email } = loaderData;
   const cartLines = useCart();
   const lines = useMemo(() => (buyNow ? [buyNow] : cartLines), [buyNow, cartLines]);
   const { items, loading } = useCartQuote(lines);
@@ -98,20 +102,9 @@ export default function Checkout({ loaderData, actionData }: Route.ComponentProp
       <Form method="post" className="card mt-4 space-y-4 p-4">
         <input type="hidden" name="items" value={JSON.stringify(lines)} />
         <input type="hidden" name="source" value={buyNow ? "buy" : "cart"} />
-        <div>
-          <label className="label" htmlFor="email">อีเมล (ใช้ตรวจสอบประวัติคำสั่งซื้อ)</label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            required
-            defaultValue={actionData?.values.email}
-            placeholder="you@example.com"
-            className="input"
-          />
-          <p className="mt-1 text-xs text-slate-500">กรุณาตรวจสอบให้ถูกต้อง ระบบจะส่งลิงก์รับสินค้าไปที่อีเมลนี้</p>
+        <div className="rounded-xl bg-slate-50 px-3 py-2 text-sm">
+          <span className="text-slate-500">สั่งซื้อในบัญชี</span> <b>{email}</b>
+          <p className="mt-0.5 text-xs text-slate-500">รับลิงก์สินค้าทางอีเมลนี้ และดูย้อนหลังได้ที่ "บัญชีของฉัน"</p>
         </div>
         <label className="flex items-start gap-3 text-sm">
           <input type="checkbox" name="accept" required className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" />

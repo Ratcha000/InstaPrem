@@ -1,12 +1,12 @@
 import { env } from "cloudflare:workers";
 import { createCookie, data, redirect } from "react-router";
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, isNotNull, lt } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { randomToken, sha256 } from "./crypto.server";
 import { can, parsePermissions, type Permission } from "./permissions";
 
 const ADMIN_SESSION_DAYS = 7;
-const CUSTOMER_SESSION_HOURS = 24;
+const CUSTOMER_SESSION_DAYS = 30;
 
 function cookie(name: string, maxAge: number) {
   return createCookie(name, {
@@ -20,7 +20,7 @@ function cookie(name: string, maxAge: number) {
 }
 
 const adminCookie = () => cookie("__admin", ADMIN_SESSION_DAYS * 86400);
-const customerCookie = () => cookie("__buyer", CUSTOMER_SESSION_HOURS * 3600);
+const customerCookie = () => cookie("__sid", CUSTOMER_SESSION_DAYS * 86400);
 /** ผ่านรหัสผ่านแล้ว รอใส่รหัส 2FA (อายุ 5 นาที) */
 const pending2faCookie = () => cookie("__admin_2fa", 300);
 
@@ -124,24 +124,80 @@ export async function destroyAdminSession(request: Request): Promise<string> {
 }
 
 /* ----------------------------- CUSTOMER ---------------------------- */
-/** หลังยืนยัน OTP ลูกค้าจะได้ cookie ที่ระบุอีเมล (ลงชื่อด้วย SESSION_SECRET) */
 
-export async function getBuyerEmail(request: Request): Promise<string | null> {
-  const v = await customerCookie().parse(request.headers.get("Cookie"));
-  if (!v || typeof v !== "object" || typeof v.email !== "string") return null;
-  if (typeof v.exp !== "number" || v.exp < Date.now()) return null;
-  return v.email;
+export type Customer = {
+  id: number;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  hasPassword: boolean;
+  googleLinked: boolean;
+};
+
+export async function createCustomerSession(customerId: number): Promise<string> {
+  const token = randomToken(32);
+  const now = Date.now();
+  await getDb().batch([
+    getDb().insert(schema.customerSessions).values({
+      id: await sha256(token),
+      customerId,
+      expiresAt: now + CUSTOMER_SESSION_DAYS * 86400_000,
+    }),
+    getDb().update(schema.customers).set({ lastLoginAt: now }).where(eq(schema.customers.id, customerId)),
+  ]);
+  return customerCookie().serialize(token);
 }
 
-export function createBuyerSession(email: string): Promise<string> {
-  return customerCookie().serialize({
-    email,
-    exp: Date.now() + CUSTOMER_SESSION_HOURS * 3600_000,
-  });
+export async function getCustomer(request: Request): Promise<Customer | null> {
+  const token = await customerCookie().parse(request.headers.get("Cookie"));
+  if (typeof token !== "string" || !token) return null;
+  const [row] = await getDb()
+    .select({
+      id: schema.customers.id,
+      email: schema.customers.email,
+      name: schema.customers.name,
+      avatarUrl: schema.customers.avatarUrl,
+      passwordHash: schema.customers.passwordHash,
+      googleSub: schema.customers.googleSub,
+    })
+    .from(schema.customerSessions)
+    .innerJoin(schema.customers, eq(schema.customers.id, schema.customerSessions.customerId))
+    .where(
+      and(
+        eq(schema.customerSessions.id, await sha256(token)),
+        gt(schema.customerSessions.expiresAt, Date.now()),
+        eq(schema.customers.isActive, true),
+        isNotNull(schema.customers.emailVerifiedAt),
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+  const { passwordHash, googleSub, ...rest } = row;
+  return { ...rest, hasPassword: !!passwordHash, googleLinked: !!googleSub };
 }
 
-export function destroyBuyerSession(): Promise<string> {
+/** ต้อง login ก่อน — ไม่งั้นพาไปหน้า login แล้วกลับมาหน้าเดิม */
+export async function requireCustomer(request: Request): Promise<Customer> {
+  const customer = await getCustomer(request);
+  if (!customer) {
+    const url = new URL(request.url);
+    throw redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
+  }
+  return customer;
+}
+
+export async function destroyCustomerSession(request: Request): Promise<string> {
+  const token = await customerCookie().parse(request.headers.get("Cookie"));
+  if (typeof token === "string" && token) {
+    await getDb()
+      .delete(schema.customerSessions)
+      .where(eq(schema.customerSessions.id, await sha256(token)));
+  }
   return customerCookie().serialize("", { maxAge: 0 });
+}
+
+export async function destroyAllCustomerSessions(customerId: number) {
+  await getDb().delete(schema.customerSessions).where(eq(schema.customerSessions.customerId, customerId));
 }
 
 export function normalizeEmail(input: unknown): string | null {

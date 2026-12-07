@@ -21,12 +21,29 @@ npm run dev                         # เปิด http://localhost:5173
 3. **หมวดหมู่** → เพิ่ม เช่น 🎬 ดูหนัง
 4. **สินค้า** → เพิ่มสินค้า → ระบบพาไปหน้าสต็อก → วางรหัส เช่น
    `nf1@mail.com | pass111 | จอ 1 | 1234 | 2026-12-31`
-5. เปิดหน้าร้าน `/` → ค้นหา/กรอง → ใส่ตะกร้าหรือ "ซื้อเลย"
-6. กรอกอีเมล + ยอมรับเงื่อนไข → หน้าชำระเงิน (QR + เลขบัญชี + นับถอยหลัง)
-7. อัปรูปอะไรก็ได้เป็นสลิป → เห็นอีเมล/รหัสผ่าน/จอ/วันหมดอายุ + ปุ่มคัดลอก
-8. **ทีมงาน & สิทธิ์** → เพิ่มอีเมลทีมงาน + ติ๊กสิทธิ์ → ได้ลิงก์เชิญ (ในเครื่องลิงก์จะโชว์บนหน้าจอและใน terminal)
-9. **ประวัติการแก้ไข** → เห็นทุกการกระทำของทีมงาน
-10. `/orders` → กรอกอีเมล → เอา OTP จาก terminal → เห็นประวัติคำสั่งซื้อ
+5. เปิดหน้าร้าน `/` → **สมัครสมาชิก** (`/register`) → เอา OTP จาก terminal มายืนยันอีเมล
+   (หรือกด "ดำเนินการต่อด้วย Google" ถ้าตั้งค่า Google Login แล้ว — ดูหัวข้อด้านล่าง)
+6. ค้นหา/กรอง → ใส่ตะกร้าหรือ "ซื้อเลย" (ต้อง login ก่อน ถ้ายังไม่ login ระบบพาไปหน้าเข้าสู่ระบบแล้วกลับมาเอง)
+7. ยอมรับเงื่อนไข → หน้าชำระเงิน (QR + เลขบัญชี + นับถอยหลัง)
+8. อัปรูปอะไรก็ได้เป็นสลิป → เห็นอีเมล/รหัสผ่าน/จอ/วันหมดอายุ + ปุ่มคัดลอก
+9. `/account` → เห็นสินค้าที่ซื้อทุกชิ้น → กด **"แจ้งปัญหา"** → เลือกหัวข้อ + เขียนรายละเอียด + แนบรูป
+10. หลังบ้าน **แจ้งปัญหา** → ตอบกลับ / **เปลี่ยนบัญชีใหม่** / ปิดเรื่อง → ฝั่งลูกค้าเห็นกระดิ่ง 🔔 มีตัวเลข
+11. **ทีมงาน & สิทธิ์** → เพิ่มอีเมลทีมงาน + ติ๊กสิทธิ์ → ได้ลิงก์เชิญ (ในเครื่องลิงก์จะโชว์บนหน้าจอและใน terminal)
+12. **ประวัติการแก้ไข** → เห็นทุกการกระทำของทีมงาน
+
+> ออเดอร์ที่ซื้อก่อนมีระบบสมาชิก จะเข้ามาอยู่ในบัญชีอัตโนมัติเมื่อลูกค้ายืนยันอีเมลเดียวกัน
+
+### เปิดใช้ "เข้าสู่ระบบด้วย Google" (ไม่บังคับ)
+ถ้าไม่ตั้งค่า ปุ่ม Google จะถูกซ่อน ลูกค้ายังสมัครด้วยอีเมล/รหัสผ่านได้ตามปกติ
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → สร้าง project → **APIs & Services → OAuth consent screen**
+   เลือก External, ใส่ชื่อร้าน + อีเมลติดต่อ, scope ใช้แค่ `openid`, `email`, `profile` แล้วกด Publish
+2. **Credentials → Create credentials → OAuth client ID** → ชนิด *Web application*
+3. **Authorized redirect URIs** ใส่ทุกที่ที่เว็บรัน:
+   - `http://localhost:5173/auth/google/callback` (ในเครื่อง)
+   - `https://preview.<โดเมน>/auth/google/callback` (preview)
+   - `https://<โดเมน>/auth/google/callback` (production)
+4. นำ Client ID / Client secret ไปใส่ `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` ใน `.dev.vars` (ในเครื่อง) หรือ `wrangler secret put` (บน Cloudflare)
 
 ทดสอบอัตโนมัติ: `npm test` · ตรวจ type: `npm run typecheck`
 
@@ -56,6 +73,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))" | np
 npx wrangler secret put TURNSTILE_SECRET_KEY   # จาก Cloudflare Dashboard → Turnstile
 npx wrangler secret put THUNDER_API_KEY        # จาก developer.thunder.in.th (ตรวจสลิป)
 npx wrangler secret put RESEND_API_KEY         # จาก resend.com (ยืนยันโดเมนก่อน)
+npx wrangler secret put GOOGLE_CLIENT_ID       # ไม่บังคับ: เข้าสู่ระบบด้วย Google (ดูหัวข้อด้านบน)
+npx wrangler secret put GOOGLE_CLIENT_SECRET
 # ไม่บังคับ: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, DISCORD_WEBHOOK_URL
 ```
 
@@ -85,5 +104,7 @@ npm run db:migrate:prod && npm run deploy              # production
 - [ ] ตั้งค่าร้าน → QR ทดสอบในหน้าตั้งค่า สแกนแล้วชื่อบัญชีถูกต้อง
 - [ ] โอนเงินจริงยอดเล็ก (สร้างสินค้าราคา ฿1) → อัปสลิป → ได้รหัสอัตโนมัติ
 - [ ] อัปสลิปเดิมซ้ำกับออเดอร์ใหม่ → ถูกปฏิเสธ
-- [ ] ได้รับอีเมลยืนยัน / OTP จริง
+- [ ] ได้รับอีเมลยืนยัน / OTP จริง (สมัครสมาชิก, ลืมรหัสผ่าน)
+- [ ] เข้าสู่ระบบด้วย Google ได้ (redirect URI ของโดเมนจริงตั้งไว้ใน Google Console แล้ว)
+- [ ] แจ้งปัญหาพร้อมรูป → แอดมินตอบ → ลูกค้าได้อีเมล + กระดิ่งขึ้นตัวเลข
 - [ ] ตั้ง Telegram หรือ Discord แล้วได้แจ้งเตือนเมื่อขายได้

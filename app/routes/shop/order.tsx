@@ -4,6 +4,7 @@ import { renderSVG } from "uqr";
 import type { Route } from "./+types/order";
 import { desc, eq } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
+import { getCustomer } from "~/lib/auth.server";
 import { cart } from "~/lib/cart";
 import { formatBaht } from "~/lib/money";
 import { getDelivery, getOrderByToken, submitSlip } from "~/lib/orders.server";
@@ -14,10 +15,11 @@ import { Alert, CopyButton, Countdown, StatusBadge, formatDate } from "~/compone
 import { Steps } from "./checkout";
 import { Icon } from "~/components/icons";
 
-export async function loader({ params }: Route.LoaderArgs) {
+export async function loader({ request, params }: Route.LoaderArgs) {
   const found = await getOrderByToken(params.token);
   if (!found) throw data("ไม่พบคำสั่งซื้อ", { status: 404 });
   const { order, items } = found;
+  const customer = await getCustomer(request);
   const base = {
     order: {
       code: order.code,
@@ -29,6 +31,8 @@ export async function loader({ params }: Route.LoaderArgs) {
       paidAt: order.paidAt,
     },
     items: items.map((i) => ({ name: i.productName, qty: i.qty, unitPrice: i.unitPrice })),
+    /** เจ้าของออเดอร์ที่ login อยู่ → แจ้งปัญหาสินค้าแต่ละชิ้นได้ */
+    isOwner: !!customer && order.customerId === customer.id,
   };
 
   if (order.status === "paid") {
@@ -77,7 +81,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function OrderPage({ loaderData, actionData }: Route.ComponentProps) {
-  const { order, items, delivery, payment, lastError } = loaderData;
+  const { order, items, delivery, payment, lastError, isOwner } = loaderData;
   const [sp, setSp] = useSearchParams();
   const revalidator = useRevalidator();
 
@@ -104,7 +108,7 @@ export default function OrderPage({ loaderData, actionData }: Route.ComponentPro
         <StatusBadge status={order.status} />
       </div>
 
-      {order.status === "paid" && delivery && <Delivery delivery={delivery} />}
+      {order.status === "paid" && delivery && <Delivery delivery={delivery} reportable={isOwner} />}
       {order.status === "pending" && payment && (
         <Payment order={order} payment={payment} error={actionData?.status === "failed" ? actionData.message : lastError} />
       )}
@@ -148,7 +152,7 @@ export default function OrderPage({ loaderData, actionData }: Route.ComponentPro
         </div>
       </div>
       <p className="mt-4 text-center text-xs text-slate-500">
-        บันทึกลิงก์หน้านี้ไว้ หรือดูย้อนหลังได้ที่ <Link to="/orders" className="text-brand-700 underline">ตรวจสอบคำสั่งซื้อ</Link>
+        บันทึกลิงก์หน้านี้ไว้ หรือดูย้อนหลังได้ที่ <Link to="/account" className="text-brand-700 underline">บัญชีของฉัน</Link>
       </p>
     </div>
   );
@@ -227,7 +231,7 @@ function SlipForm({ error, again = false }: { error: string | null; again?: bool
   );
 }
 
-function Delivery({ delivery }: { delivery: NonNullable<LoaderData["delivery"]> }) {
+function Delivery({ delivery, reportable }: { delivery: NonNullable<LoaderData["delivery"]>; reportable: boolean }) {
   const all = delivery
     .map((d, i) =>
       [
@@ -266,6 +270,11 @@ function Delivery({ delivery }: { delivery: NonNullable<LoaderData["delivery"]> 
               </div>
             )}
           </dl>
+          {reportable && (
+            <Link to={`/account/tickets/new?item=${d.id}`} className="flex items-center justify-center gap-2 border-t border-slate-100 py-2.5 text-sm text-rose-600 hover:bg-rose-50">
+              <Icon name="alert" className="h-4 w-4" /> ใช้งานไม่ได้? แจ้งปัญหา
+            </Link>
+          )}
         </div>
       ))}
       {delivery.length > 0 && <CopyButton value={all} label="คัดลอกทั้งหมด" className="w-full min-h-11 text-sm" />}

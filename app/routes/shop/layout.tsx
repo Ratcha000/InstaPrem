@@ -1,17 +1,45 @@
-import { Form, Link, NavLink, Outlet, useLocation } from "react-router";
+import { Form, Link, NavLink, Outlet, data, useLocation } from "react-router";
 import type { Route } from "./+types/layout";
+import { getCustomer } from "~/lib/auth.server";
 import { activeCategories } from "~/lib/catalog.server";
 import { getSettings } from "~/lib/settings.server";
+import { customerUnreadCount } from "~/lib/tickets.server";
 import { useCart } from "~/lib/cart";
+import { Avatar } from "~/components/ui";
+import { Icon } from "~/components/icons";
 
-export async function loader() {
-  const [settings, categories] = await Promise.all([getSettings(), activeCategories()]);
-  return {
-    shopName: settings.shopName,
-    tagline: settings.tagline,
-    contactLine: settings.contactLine,
-    categories: categories.map((c) => ({ name: c.name, slug: c.slug, icon: c.icon })),
-  };
+export async function loader({ request }: Route.LoaderArgs) {
+  const [settings, categories, customer] = await Promise.all([getSettings(), activeCategories(), getCustomer(request)]);
+  const unread = customer ? await customerUnreadCount(customer.id) : 0;
+  return data(
+    {
+      shopName: settings.shopName,
+      tagline: settings.tagline,
+      contactLine: settings.contactLine,
+      categories: categories.map((c) => ({ name: c.name, slug: c.slug, icon: c.icon })),
+      customer: customer && { name: customer.name, email: customer.email, avatarUrl: customer.avatarUrl },
+      unread,
+    },
+    // หน้าที่มีข้อมูลผู้ใช้ ห้าม cache แบบสาธารณะ
+    customer ? { headers: { "Cache-Control": "private, no-store" } } : undefined,
+  );
+}
+
+export function headers({ loaderHeaders }: Route.HeadersArgs) {
+  const cc = loaderHeaders.get("Cache-Control");
+  return cc ? { "Cache-Control": cc } : new Headers();
+}
+
+/** กระดิ่ง: มีเรื่องแจ้งปัญหาที่ร้านตอบ/อัปเดตแล้วยังไม่ได้อ่าน */
+function Bell({ unread }: { unread: number }) {
+  return (
+    <Link to="/account/tickets" className="btn-ghost relative px-3" aria-label={unread ? `การแจ้งเตือน ${unread} รายการ` : "การแจ้งเตือน"}>
+      <Icon name="bell" className="h-6 w-6" />
+      {unread > 0 && (
+        <span className="absolute right-1 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-[11px] font-bold text-white">{unread}</span>
+      )}
+    </Link>
+  );
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
@@ -44,11 +72,11 @@ const tabs = [
   { to: "/", label: "หน้าแรก", icon: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z", end: true },
   { to: "/products", label: "สินค้า", icon: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" },
   { to: "/cart", label: "ตะกร้า", cart: true },
-  { to: "/orders", label: "คำสั่งซื้อ", icon: "M7 3h10a2 2 0 0 1 2 2v16l-3-2-2 2-2-2-2 2-2-2-3 2V5a2 2 0 0 1 2-2zM9 8h6M9 12h6" },
+  { to: "/account", label: "บัญชี", icon: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", account: true },
 ];
 
 export default function ShopLayout({ loaderData }: Route.ComponentProps) {
-  const { shopName, contactLine } = loaderData;
+  const { shopName, contactLine, customer, unread } = loaderData;
   const location = useLocation();
   const q = location.pathname === "/products" ? new URLSearchParams(location.search).get("q") ?? "" : "";
 
@@ -73,10 +101,24 @@ export default function ShopLayout({ loaderData }: Route.ComponentProps) {
               aria-label="ค้นหาสินค้า"
             />
           </Form>
+          {customer && <div className="md:hidden"><Bell unread={unread} /></div>}
           <nav className="hidden items-center gap-1 md:flex">
             <NavLink to="/products" className="btn-ghost">สินค้าทั้งหมด</NavLink>
-            <NavLink to="/orders" className="btn-ghost">ตรวจสอบคำสั่งซื้อ</NavLink>
             <Link to="/cart" className="btn-ghost" aria-label="ตะกร้า"><CartIcon /></Link>
+            {customer ? (
+              <>
+                <Bell unread={unread} />
+                <Link to="/account" className="btn-ghost max-w-48 px-2" title={customer.email}>
+                  <Avatar name={customer.name} email={customer.email} url={customer.avatarUrl} />
+                  <span className="truncate">{customer.name || "บัญชีของฉัน"}</span>
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link to="/login" className="btn-ghost">เข้าสู่ระบบ</Link>
+                <Link to="/register" className="btn-primary min-h-10">สมัครสมาชิก</Link>
+              </>
+            )}
           </nav>
         </div>
       </header>
@@ -96,7 +138,7 @@ export default function ShopLayout({ loaderData }: Route.ComponentProps) {
             <ul className="mt-3 space-y-2 text-slate-500">
               <li><Link to="/products" className="hover:text-brand-700">สินค้าทั้งหมด</Link></li>
               <li><Link to="/cart" className="hover:text-brand-700">ตะกร้าสินค้า</Link></li>
-              <li><Link to="/orders" className="hover:text-brand-700">ตรวจสอบคำสั่งซื้อ</Link></li>
+              <li><Link to="/account" className="hover:text-brand-700">บัญชีของฉัน / ประวัติการซื้อ</Link></li>
             </ul>
           </div>
           <div>
@@ -125,12 +167,17 @@ export default function ShopLayout({ loaderData }: Route.ComponentProps) {
           >
             {t.cart ? (
               <CartIcon />
+            ) : t.account && customer ? (
+              <span className="relative">
+                <Avatar name={customer.name} email={customer.email} url={customer.avatarUrl} className="h-6 w-6 text-[10px]" />
+                {unread > 0 && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white" />}
+              </span>
             ) : (
               <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round">
                 <path d={t.icon} />
               </svg>
             )}
-            {t.label}
+            {t.account && !customer ? "เข้าสู่ระบบ" : t.label}
           </NavLink>
         ))}
       </nav>

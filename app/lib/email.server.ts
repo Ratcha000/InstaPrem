@@ -35,14 +35,14 @@ export function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-export function otpEmail(shopName: string, to: string, code: string): Mail {
+export function otpEmail(shopName: string, to: string, code: string, purpose: string): Mail {
   return {
     to,
     subject: `รหัสยืนยัน ${code} — ${shopName}`,
-    text: `รหัสยืนยันสำหรับดูประวัติคำสั่งซื้อของคุณคือ ${code} (ใช้ได้ 10 นาที)`,
+    text: `รหัสยืนยันสำหรับ${purpose}คือ ${code} (ใช้ได้ 10 นาที)`,
     html: layout(
       shopName,
-      `<p>รหัสยืนยันสำหรับดูประวัติคำสั่งซื้อ</p>
+      `<p>รหัสยืนยันสำหรับ${escapeHtml(purpose)}</p>
 <p style="font-size:32px;font-weight:bold;letter-spacing:8px">${code}</p>
 <p>รหัสใช้ได้ 10 นาที หากคุณไม่ได้ขอรหัสนี้ ไม่ต้องทำอะไร</p>`,
     ),
@@ -59,6 +59,20 @@ export function orderPaidEmail(shopName: string, to: string, code: string, url: 
       `<p>ชำระเงินคำสั่งซื้อ <b>${code}</b> สำเร็จแล้ว</p>
 <p><a href="${url}" style="display:inline-block;background:#6d28d9;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none">ดูรหัสสินค้า</a></p>
 <p style="font-size:13px;color:#6b7280">เก็บลิงก์นี้ไว้เป็นความลับ ผู้ที่มีลิงก์จะเห็นรหัสของคุณ</p>`,
+    ),
+  };
+}
+
+export function ticketUpdateEmail(shopName: string, to: string, ticketCode: string, url: string, summary: string): Mail {
+  return {
+    to,
+    subject: `อัปเดตเรื่องแจ้งปัญหา ${ticketCode} — ${shopName}`,
+    text: `เรื่องแจ้งปัญหา ${ticketCode} มีความคืบหน้า: ${summary}\nดูรายละเอียดได้ที่ ${url}`,
+    html: layout(
+      shopName,
+      `<p>เรื่องแจ้งปัญหา <b>${escapeHtml(ticketCode)}</b> มีความคืบหน้า</p>
+<p style="background:#f5f3ff;padding:12px;border-radius:8px">${escapeHtml(summary)}</p>
+<p><a href="${url}" style="display:inline-block;background:#6d28d9;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none">ดูรายละเอียด</a></p>`,
     ),
   };
 }

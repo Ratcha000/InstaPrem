@@ -5,25 +5,31 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { requireAdmin } from "~/lib/auth.server";
 import { can, type Permission } from "~/lib/permissions";
+import { adminPendingCount } from "~/lib/tickets.server";
 import { Icon, type IconName } from "~/components/icons";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const admin = await requireAdmin(request);
-  const reviewing = can(admin, "orders:view") ? await getDb().$count(schema.orders, eq(schema.orders.status, "reviewing")) : 0;
+  const [reviewing, tickets] = await Promise.all([
+    can(admin, "orders:view") ? getDb().$count(schema.orders, eq(schema.orders.status, "reviewing")) : 0,
+    can(admin, "tickets:view") ? adminPendingCount() : 0,
+  ]);
   const allowed = MENU.filter((m) => !m.perm || can(admin, m.perm)).map((m) => m.to);
-  return { admin, reviewing, allowed };
+  return { admin, counts: { orders: reviewing, tickets }, allowed };
 }
 
 export function headers() {
   return { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
 }
 
-type MenuItem = { to: string; label: string; icon: IconName; end?: boolean; mobile?: boolean; badge?: boolean; perm?: Permission | "master" };
+type MenuItem = { to: string; label: string; icon: IconName; end?: boolean; mobile?: boolean; badge?: "orders" | "tickets"; perm?: Permission | "master" };
 const MENU: MenuItem[] = [
   { to: "/admin", label: "แดชบอร์ด", icon: "chart", end: true, mobile: true },
-  { to: "/admin/orders", label: "ออเดอร์", icon: "cart", mobile: true, badge: true, perm: "orders:view" },
+  { to: "/admin/orders", label: "ออเดอร์", icon: "cart", mobile: true, badge: "orders", perm: "orders:view" },
+  { to: "/admin/tickets", label: "แจ้งปัญหา", icon: "chat", mobile: true, badge: "tickets", perm: "tickets:view" },
   { to: "/admin/products", label: "สินค้า & สต็อก", icon: "box", mobile: true, perm: "products:view" },
   { to: "/admin/categories", label: "หมวดหมู่", icon: "folder", perm: "categories:view" },
+  { to: "/admin/customers", label: "ลูกค้า", icon: "user", perm: "customers:view" },
   { to: "/admin/settings", label: "ตั้งค่าร้าน", icon: "settings", perm: "settings:view" },
   { to: "/admin/team", label: "ทีมงาน & สิทธิ์", icon: "users", perm: "master" },
   { to: "/admin/audit", label: "ประวัติการแก้ไข", icon: "history", perm: "master" },
@@ -31,7 +37,7 @@ const MENU: MenuItem[] = [
 ];
 
 export default function AdminLayout({ loaderData }: Route.ComponentProps) {
-  const { admin, reviewing, allowed } = loaderData;
+  const { admin, counts, allowed } = loaderData;
   const [more, setMore] = useState(false);
   const menu = MENU.filter((m) => allowed.includes(m.to));
 
@@ -39,7 +45,7 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
     <NavLink key={m.to} to={m.to} end={m.end} onClick={() => setMore(false)} className={({ isActive }) => `${cls} ${isActive ? "bg-brand-50 text-brand-700 font-semibold" : "text-slate-600 hover:bg-slate-100"}`}>
       <Icon name={m.icon} />
       <span className="flex-1">{m.label}</span>
-      {m.badge && reviewing > 0 && <span className="badge bg-rose-500 text-white">{reviewing}</span>}
+      {m.badge && counts[m.badge] > 0 && <span className="badge bg-rose-500 text-white">{counts[m.badge]}</span>}
     </NavLink>
   );
 
@@ -75,7 +81,7 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
           <NavLink key={m.to} to={m.to} end={m.end} className={({ isActive }) => `relative flex h-16 flex-col items-center justify-center text-[11px] ${isActive ? "text-brand-700" : "text-slate-500"}`}>
             <Icon name={m.icon} className="h-6 w-6" />
             {m.label.split(" ")[0]}
-            {m.badge && reviewing > 0 && <span className="badge absolute right-[25%] top-2 bg-rose-500 text-white">{reviewing}</span>}
+            {m.badge && counts[m.badge] > 0 && <span className="badge absolute right-[20%] top-2 bg-rose-500 text-white">{counts[m.badge]}</span>}
           </NavLink>
         ))}
         <button onClick={() => setMore(!more)} className="flex h-16 flex-col items-center justify-center text-[11px] text-slate-500">

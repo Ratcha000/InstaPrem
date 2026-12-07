@@ -12,7 +12,25 @@ export default [
     route("orders", "routes/shop/orders.tsx"),
     route("terms", "routes/shop/terms.tsx"),
     route("privacy", "routes/shop/privacy.tsx"),
+
+    // ---------- บัญชีลูกค้า ----------
+    route("login", "routes/account/login.tsx"),
+    route("register", "routes/account/register.tsx"),
+    route("forgot", "routes/account/forgot.tsx"),
+    ...prefix("account", [
+      layout("routes/account/layout.tsx", [
+        index("routes/account/home.tsx"),
+        route("tickets", "routes/account/tickets.tsx"),
+        route("tickets/new", "routes/account/ticket-new.tsx"),
+        route("tickets/:code", "routes/account/ticket.tsx"),
+        route("settings", "routes/account/settings.tsx"),
+      ]),
+    ]),
   ]),
+  route("logout", "routes/account/logout.ts"),
+  route("auth/google", "routes/auth/google.ts"),
+  route("auth/google/callback", "routes/auth/google-callback.ts"),
+  route("ticket-img/*", "routes/ticket-img.ts"),
 
   // ---------- หลังบ้าน ----------
   ...prefix("admin", [
@@ -27,6 +45,10 @@ export default [
       route("products/:id", "routes/admin/product-edit.tsx"),
       route("products/:id/stock", "routes/admin/stock.tsx"),
       route("categories", "routes/admin/categories.tsx"),
+      route("tickets", "routes/admin/tickets.tsx"),
+      route("tickets/:id", "routes/admin/ticket.tsx"),
+      route("customers", "routes/admin/customers.tsx"),
+      route("customers/:id", "routes/admin/customer.tsx"),
       route("settings", "routes/admin/settings.tsx"),
       route("team", "routes/admin/team.tsx"),
       route("audit", "routes/admin/audit.tsx"),

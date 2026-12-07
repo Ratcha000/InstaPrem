@@ -106,7 +106,7 @@ export async function stockCounts(productIds?: number[]): Promise<Map<number, nu
   return new Map(results.map((r) => [r.id, r.n]));
 }
 
-export async function createOrder(input: { email: string; lines: CartLine[]; ip: string }) {
+export async function createOrder(input: { email: string; customerId: number; lines: CartLine[]; ip: string }) {
   const settings = await getSettings();
   const quoted = await quoteCart(input.lines);
   if (!quoted.length) return { error: "ไม่มีสินค้าในคำสั่งซื้อ หรือสินค้าปิดการขายแล้ว" } as const;
@@ -119,6 +119,7 @@ export async function createOrder(input: { email: string; lines: CartLine[]; ip:
       code: `OD${randomCode(8)}`,
       token: randomToken(24),
       email: input.email,
+      customerId: input.customerId,
       subtotal,
       total: subtotal,
       acceptedTermsAt: Date.now(),
@@ -160,6 +161,7 @@ export async function expireOrders() {
     env.DB.prepare(`UPDATE orders SET status = 'expired' WHERE status = 'pending' AND expires_at < ?`).bind(now),
     env.DB.prepare(`DELETE FROM rate_limits WHERE window_start < ?`).bind(now - 86400_000),
     env.DB.prepare(`DELETE FROM email_otps WHERE expires_at < ?`).bind(now - 86400_000),
+    env.DB.prepare(`DELETE FROM customer_sessions WHERE expires_at < ?`).bind(now),
   ]);
   return res[1].meta.changes ?? 0;
 }
@@ -329,11 +331,3 @@ export async function getDelivery(orderId: number) {
   );
 }
 
-export async function ordersByEmail(email: string) {
-  return getDb()
-    .select()
-    .from(schema.orders)
-    .where(eq(schema.orders.email, email))
-    .orderBy(desc(schema.orders.id))
-    .limit(100);
-}

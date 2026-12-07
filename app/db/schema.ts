@@ -47,6 +47,34 @@ export const products = sqliteTable(
   (t) => [index("products_category_idx").on(t.categoryId)],
 );
 
+/** บัญชีลูกค้า — สมัครด้วยอีเมล/รหัสผ่าน หรือ Google (หรือทั้งสองแบบในบัญชีเดียว) */
+export const customers = sqliteTable("customers", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull().default(""),
+  avatarUrl: text("avatar_url"),
+  /** null = สมัครด้วย Google อย่างเดียว ยังไม่ได้ตั้งรหัสผ่าน */
+  passwordHash: text("password_hash"),
+  googleSub: text("google_sub").unique(),
+  /** null = ยังไม่ยืนยันอีเมล (สมัครด้วยรหัสผ่านแล้วยังไม่กรอก OTP) */
+  emailVerifiedAt: integer("email_verified_at"),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  lastLoginAt: integer("last_login_at"),
+  createdAt: integer("created_at").notNull().default(now),
+});
+
+export const customerSessions = sqliteTable(
+  "customer_sessions",
+  {
+    id: text("id").primaryKey(), // sha256 ของ token ใน cookie
+    customerId: integer("customer_id")
+      .notNull()
+      .references(() => customers.id, { onDelete: "cascade" }),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [index("customer_sessions_customer_idx").on(t.customerId)],
+);
+
 export const orders = sqliteTable(
   "orders",
   {
@@ -54,6 +82,8 @@ export const orders = sqliteTable(
     code: text("code").notNull().unique(), // แสดงให้ลูกค้า เช่น OD-7K2M9QXA
     token: text("token").notNull().unique(), // ลิงก์ลับสำหรับเปิดหน้าออเดอร์
     email: text("email").notNull(),
+    /** ออเดอร์ก่อนมีระบบสมาชิกเป็น null — ผูกให้อัตโนมัติเมื่อยืนยันอีเมลเดียวกัน */
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
     /** pending → reviewing → paid | expired | cancelled */
     status: text("status", {
       enum: ["pending", "reviewing", "paid", "expired", "cancelled"],
@@ -72,6 +102,7 @@ export const orders = sqliteTable(
   },
   (t) => [
     index("orders_email_idx").on(t.email),
+    index("orders_customer_idx").on(t.customerId),
     index("orders_status_idx").on(t.status, t.expiresAt),
   ],
 );
@@ -185,18 +216,78 @@ export const adminSessions = sqliteTable("admin_sessions", {
   expiresAt: integer("expires_at").notNull(),
 });
 
-/** OTP สำหรับดูประวัติคำสั่งซื้อด้วยอีเมล */
+/** OTP ทางอีเมล: ยืนยันอีเมลตอนสมัคร (verify) / ลืมรหัสผ่าน (reset) */
 export const emailOtps = sqliteTable(
   "email_otps",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     email: text("email").notNull(),
+    purpose: text("purpose", { enum: ["verify", "reset"] })
+      .notNull()
+      .default("verify"),
     codeHash: text("code_hash").notNull(),
     attempts: integer("attempts").notNull().default(0),
     expiresAt: integer("expires_at").notNull(),
     usedAt: integer("used_at"),
   },
   (t) => [index("email_otps_email_idx").on(t.email)],
+);
+
+/** เรื่องแจ้งปัญหาของสินค้า 1 ชิ้น (บัญชี 1 รายการใน stock_items) */
+export const tickets = sqliteTable(
+  "tickets",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    code: text("code").notNull().unique(), // เช่น TK7K2M9Q
+    customerId: integer("customer_id")
+      .notNull()
+      .references(() => customers.id, { onDelete: "cascade" }),
+    orderId: integer("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    stockItemId: integer("stock_item_id").references(() => stockItems.id, { onDelete: "set null" }),
+    productName: text("product_name").notNull(), // snapshot
+    topic: text("topic", {
+      enum: ["login_failed", "wrong_password", "screen_full", "expired_early", "other"],
+    }).notNull(),
+    /** open → in_progress → resolved | rejected */
+    status: text("status", { enum: ["open", "in_progress", "resolved", "rejected"] })
+      .notNull()
+      .default("open"),
+    resolution: text("resolution", { enum: ["fixed", "replaced", "refunded", "rejected"] }),
+    refundAmount: integer("refund_amount"), // สตางค์
+    /** บัญชีใหม่ที่ส่งให้แทน (เมื่อ resolution = replaced) */
+    replacementStockItemId: integer("replacement_stock_item_id").references(() => stockItems.id, {
+      onDelete: "set null",
+    }),
+    customerUnread: integer("customer_unread", { mode: "boolean" }).notNull().default(false),
+    adminUnread: integer("admin_unread", { mode: "boolean" }).notNull().default(true),
+    createdAt: integer("created_at").notNull().default(now),
+    updatedAt: integer("updated_at").notNull().default(now),
+    closedAt: integer("closed_at"),
+  },
+  (t) => [
+    index("tickets_customer_idx").on(t.customerId, t.customerUnread),
+    index("tickets_status_idx").on(t.status, t.adminUnread),
+    index("tickets_stock_idx").on(t.stockItemId),
+  ],
+);
+
+export const ticketMessages = sqliteTable(
+  "ticket_messages",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    ticketId: integer("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    sender: text("sender", { enum: ["customer", "admin", "system"] }).notNull(),
+    adminId: integer("admin_id"),
+    body: text("body").notNull(),
+    /** JSON array ของ key รูปใน R2 (สูงสุด 3) */
+    images: text("images").notNull().default("[]"),
+    createdAt: integer("created_at").notNull().default(now),
+  },
+  (t) => [index("ticket_messages_ticket_idx").on(t.ticketId)],
 );
 
 export const rateLimits = sqliteTable("rate_limits", {

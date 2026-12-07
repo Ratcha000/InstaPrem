@@ -15,6 +15,13 @@
       "when": 1796466607663,
       "tag": "0001_team_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796639191977,
+      "tag": "0002_customers_tickets",
+      "breakpoints": true
     }
   ]
 }
