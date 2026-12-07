@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, gte, like, lte, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, like, lte, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { stockCounts } from "./orders.server";
 
@@ -153,4 +153,15 @@ export function slugify(input: string): string {
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "");
   return s || `item-${Date.now().toString(36)}`;
+}
+
+/** จำนวนสินค้าที่เปิดขายต่อหมวด (slug → จำนวน) ใช้แสดงในการ์ดแอปหน้าแรก */
+export async function productCountByCategory(): Promise<Record<string, number>> {
+  const rows = await getDb()
+    .select({ slug: schema.categories.slug, n: sql<number>`count(*)` })
+    .from(schema.products)
+    .innerJoin(schema.categories, eq(schema.categories.id, schema.products.categoryId))
+    .where(eq(schema.products.isActive, true))
+    .groupBy(schema.categories.slug);
+  return Object.fromEntries(rows.map((r) => [r.slug, Number(r.n)]));
 }

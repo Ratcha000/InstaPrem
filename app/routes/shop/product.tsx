@@ -4,6 +4,16 @@ import type { Route } from "./+types/product";
 import { getProductBySlug } from "~/lib/catalog.server";
 import { cart } from "~/lib/cart";
 import { Price, ProductImage } from "~/components/ui";
+import { useTilt } from "~/components/motion";
+
+function TiltImage({ src, name, hint }: { src: string | null; name: string; hint: string | null }) {
+  const ref = useTilt<HTMLDivElement>(6);
+  return (
+    <div ref={ref} className="tilt shine relative overflow-hidden rounded-2xl shadow-xl shadow-slate-900/10 self-start">
+      <ProductImage src={src} name={name} hint={hint} className="aspect-[4/3] w-full" />
+    </div>
+  );
+}
 
 export async function loader({ params }: Route.LoaderArgs) {
   const product = await getProductBySlug(params.slug);
@@ -33,7 +43,7 @@ export default function Product({ loaderData }: Route.ComponentProps) {
         )}
       </nav>
       <div className="grid gap-6 md:grid-cols-2">
-        <ProductImage src={p.image} name={p.name} className="aspect-[4/3] w-full rounded-2xl" />
+        <TiltImage src={p.image} name={p.name} hint={p.categoryName} />
         <div>
           <h1 className="text-xl font-bold md:text-2xl">{p.name}</h1>
           <Price price={p.price} compareAt={p.compareAtPrice} className="mt-2 text-2xl" />

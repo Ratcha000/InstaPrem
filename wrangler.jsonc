@@ -22,7 +22,9 @@
 		{
 			"binding": "DB",
 			"database_name": "premium-shop",
-			"database_id": "REPLACE_WITH_PRODUCTION_D1_ID",
+			"database_id": "da23f150-59fb-402b-8fe3-9f53b3e2d2f8",
+			// ฐานข้อมูลจำลองตอน npm run dev (ชื่อนี้ผูกกับข้อมูลทดลองในเครื่องที่มีอยู่แล้ว ห้ามเปลี่ยน)
+			"preview_database_id": "REPLACE_WITH_PRODUCTION_D1_ID",
 			"migrations_dir": "migrations"
 		}
 	],
@@ -40,7 +42,7 @@
 				{
 					"binding": "DB",
 					"database_name": "premium-shop-preview",
-					"database_id": "REPLACE_WITH_PREVIEW_D1_ID",
+					"database_id": "3f551d5d-6bae-46f1-81d1-5389fa1d1fd5",
 					"migrations_dir": "migrations"
 				}
 			],

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { formatBaht } from "~/lib/money";
+import { brandFor, categoryLogoUrl } from "~/lib/brands";
+import { useTilt } from "./motion";
 
 export function imgUrl(key: string | null | undefined) {
   return key ? `/img/${key}` : null;
@@ -8,9 +10,9 @@ export function imgUrl(key: string | null | undefined) {
 
 /** โลโก้หมวด (แอป) — ถ้ายังไม่อัปโหลดโลโก้ จะแสดงตัวอักษรแรกของชื่อ */
 export function CategoryLogo({ icon, name, className = "h-6 w-6" }: { icon: string | null | undefined; name: string; className?: string }) {
-  const url = icon?.startsWith("categories/") ? imgUrl(icon) : null;
+  const url = categoryLogoUrl(icon, name);
   return url ? (
-    <img src={url} alt="" loading="lazy" className={`shrink-0 rounded-md object-cover ${className}`} />
+    <img src={url} alt="" loading="lazy" className={`shrink-0 rounded-[22%] object-cover ${className}`} />
   ) : (
     <span className={`flex shrink-0 items-center justify-center rounded-md bg-brand-100 text-[0.7em] font-bold text-brand-700 ${className}`} aria-hidden="true">
       {name.slice(0, 1).toUpperCase()}
@@ -55,11 +57,22 @@ export function Price({ price, compareAt, className = "" }: { price: number; com
   );
 }
 
-export function ProductImage({ src, name, className = "" }: { src: string | null; name: string; className?: string }) {
+/** รูปสินค้า — ถ้าไม่มีรูป ใช้โลโก้แอปที่ตรงกับชื่อ (ถ้ามี) บนพื้นสีของแบรนด์ */
+export function ProductImage({ src, name, hint, className = "" }: { src: string | null; name: string; hint?: string | null; className?: string }) {
   const url = imgUrl(src);
-  return url ? (
-    <img src={url} alt={name} loading="lazy" decoding="async" className={`object-cover ${className}`} />
-  ) : (
+  if (url) return <img src={url} alt={name} loading="lazy" decoding="async" className={`object-cover ${className}`} />;
+  const brand = brandFor(name, hint);
+  if (brand) {
+    return (
+      <div
+        className={`relative flex items-center justify-center overflow-hidden ${className}`}
+        style={{ background: `radial-gradient(120% 90% at 50% 0%, ${brand.color}33, ${brand.color}0d 60%, #f8fafc)` }}
+      >
+        <img src={brand.image} alt={name} loading="lazy" decoding="async" className="aspect-square w-[38%] rounded-[22%] object-cover shadow-xl shadow-slate-900/15" />
+      </div>
+    );
+  }
+  return (
     <div className={`flex items-center justify-center bg-gradient-to-br from-brand-500 to-fuchsia-500 text-3xl font-bold text-white ${className}`}>
       {name.slice(0, 1).toUpperCase()}
     </div>
@@ -81,31 +94,45 @@ export type CardProduct = {
 
 export function ProductCard({ p }: { p: CardProduct }) {
   const out = p.stock <= 0;
+  const low = !out && p.stock <= 3;
   const discount = p.compareAtPrice && p.compareAtPrice > p.price ? Math.round((1 - p.price / p.compareAtPrice) * 100) : 0;
+  const tilt = useTilt<HTMLAnchorElement>(6);
   return (
     <Link
+      ref={tilt}
       to={`/p/${p.slug}`}
       prefetch="intent"
-      className={`card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-md ${out ? "opacity-60" : ""}`}
+      className={`tilt shine group flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm hover:shadow-xl hover:shadow-brand-900/10 ${out ? "opacity-60" : ""}`}
     >
       <div className="relative aspect-[4/3] overflow-hidden">
-        <ProductImage src={p.image} name={p.name} className="h-full w-full transition group-hover:scale-105" />
-        {discount > 0 && <span className="badge absolute left-2 top-2 bg-rose-500 text-white">-{discount}%</span>}
-        {out && <span className="badge absolute right-2 top-2 bg-slate-800 text-white">สินค้าหมด</span>}
+        <ProductImage src={p.image} name={p.name} className="h-full w-full transition duration-500 group-hover:scale-105" />
+        {discount > 0 && (
+          <span className="badge absolute left-2 top-2 bg-gradient-to-r from-rose-500 to-orange-500 px-2.5 font-bold text-white shadow-md">-{discount}%</span>
+        )}
+        {out && <span className="badge absolute right-2 top-2 bg-slate-900/80 text-white backdrop-blur">สินค้าหมด</span>}
+        {low && <span className="badge absolute right-2 top-2 bg-amber-400 font-semibold text-amber-950 shadow">ใกล้หมด</span>}
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3">
-        <h3 className="line-clamp-2 text-sm font-semibold leading-snug">{p.name}</h3>
+        <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-slate-900">{p.name}</h3>
         {(p.durationDays || p.screenInfo) && (
           <p className="line-clamp-1 text-xs text-slate-500">
             {[p.durationDays ? `${p.durationDays} วัน` : null, p.screenInfo].filter(Boolean).join(" · ")}
           </p>
         )}
-        <div className="mt-auto pt-1">
-          <Price price={p.price} compareAt={p.compareAtPrice} />
-          <div className="mt-1 flex justify-between text-[11px] text-slate-500">
-            <span className={p.stock > 0 && p.stock <= 3 ? "font-medium text-amber-600" : ""}>เหลือ {p.stock}</span>
+        <div className="mt-auto pt-2">
+          <Price price={p.price} compareAt={p.compareAtPrice} className="text-base" />
+          <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span className={low ? "font-semibold text-amber-600" : ""}>เหลือ {p.stock}</span>
             <span>ขายแล้ว {p.soldCount}</span>
           </div>
+          {p.stock > 0 && (
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-brand-500 to-fuchsia-500"
+                style={{ width: `${Math.max(8, Math.min(100, (p.soldCount / Math.max(1, p.soldCount + p.stock)) * 100))}%` }}
+              />
+            </div>
+          )}
         </div>
       </div>
     </Link>
