@@ -16,6 +16,7 @@ import { TICKET_RESOLUTION, isClosed } from "~/lib/tickets";
 import { latestTicketsForOrder } from "~/lib/tickets.server";
 import { Steps } from "./checkout";
 import { Icon } from "~/components/icons";
+import { Ornament, XMAS } from "~/components/xmas";
 import { CredentialList } from "~/components/credential";
 import { credentialText } from "~/lib/credential-text";
 
@@ -326,7 +327,14 @@ function Delivery({ delivery, reportable, token }: { delivery: NonNullable<Loade
 
   return (
     <div className="space-y-4">
-      <Alert kind="success"><b>ชำระเงินสำเร็จ</b> นี่คือข้อมูลสำหรับเข้าใช้งาน กรุณาอย่าเปลี่ยนรหัสผ่านหรือข้อมูลบัญชี</Alert>
+      <div className="relative">
+        <Alert kind="success">
+          <div className={XMAS ? "pr-12" : ""}>
+            <b>ชำระเงินสำเร็จ</b> นี่คือข้อมูลสำหรับเข้าใช้งาน กรุณาอย่าเปลี่ยนรหัสผ่านหรือข้อมูลบัญชี
+          </div>
+        </Alert>
+        <Ornament name="ginger" className="absolute -top-3 right-3 h-auto w-10 rotate-12" />
+      </div>
 
       {delivery.length > 0 && (
         <div className="card space-y-3 p-4">

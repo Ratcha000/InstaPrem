@@ -4,6 +4,7 @@ import { formatBaht } from "~/lib/money";
 import { brandFor, categoryLogoUrl } from "~/lib/brands";
 import { TICKET_STATUS, type TicketStatus } from "~/lib/tickets";
 import { useTilt } from "./motion";
+import { Ornament, XMAS } from "./xmas";
 
 export function imgUrl(key: string | null | undefined) {
   return key ? `/img/${key}` : null;
@@ -98,20 +99,24 @@ export function ProductCard({ p }: { p: CardProduct }) {
   const low = !out && p.stock <= 3;
   const discount = p.compareAtPrice && p.compareAtPrice > p.price ? Math.round((1 - p.price / p.compareAtPrice) * 100) : 0;
   const tilt = useTilt<HTMLAnchorElement>(6);
-  return (
+  // ช่วงคริสต์มาส: ป้ายมุมการ์ดเลื่อนเข้าให้พ้นโบว์และพวงที่ห้อยข้าง
+  const badgeL = XMAS ? "left-6 top-9" : "left-2 top-2";
+  const badgeR = XMAS ? "right-6 top-9" : "right-2 top-2";
+  const card = (
     <Link
       ref={tilt}
       to={`/p/${p.slug}`}
       prefetch="intent"
-      className={`tilt shine group flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm hover:shadow-xl hover:shadow-brand-900/10 ${out ? "opacity-60" : ""}`}
+      className={`tilt shine group flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm hover:shadow-xl hover:shadow-brand-900/10 ${XMAS ? "xmas-card" : ""} ${out ? "opacity-60" : ""}`}
     >
       <div className="relative aspect-[4/3] overflow-hidden">
         <ProductImage src={p.image} name={p.name} className="h-full w-full transition duration-500 group-hover:scale-105" />
         {discount > 0 && (
-          <span className="badge absolute left-2 top-2 bg-gradient-to-r from-rose-500 to-orange-500 px-2.5 font-bold text-white shadow-md">-{discount}%</span>
+          <span className={`badge absolute ${badgeL} bg-gradient-to-r from-rose-500 to-orange-500 px-2.5 font-bold text-white shadow-md`}>-{discount}%</span>
         )}
-        {out && <span className="badge absolute right-2 top-2 bg-slate-900/80 text-white backdrop-blur">สินค้าหมด</span>}
-        {low && <span className="badge absolute right-2 top-2 bg-amber-400 font-semibold text-amber-950 shadow">ใกล้หมด</span>}
+        {XMAS && !out && <Ornament name="bauble-snow" className="xmas-hang" />}
+        {out && <span className={`badge absolute ${badgeR} bg-slate-900/80 text-white backdrop-blur`}>สินค้าหมด</span>}
+        {low && <span className={`badge absolute ${badgeR} bg-amber-400 font-semibold text-amber-950 shadow`}>ใกล้หมด</span>}
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3">
         <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-slate-900">{p.name}</h3>
@@ -137,6 +142,23 @@ export function ProductCard({ p }: { p: CardProduct }) {
         </div>
       </div>
     </Link>
+  );
+  if (!XMAS) return card;
+  // พวงมาลัยสนพาดขอบบนการ์ด (ภาพ SVG ใช้ร่วมกันทุกใบ → โหลดครั้งเดียว)
+  return (
+    <div className="relative">
+      {card}
+      <img
+        src="/xmas/garland-card.svg"
+        alt=""
+        aria-hidden
+        width={320}
+        height={64}
+        decoding="async"
+        draggable={false}
+        className="pointer-events-none absolute -left-[4%] -top-3 z-10 h-auto w-[108%] max-w-none select-none"
+      />
+    </div>
   );
 }
 

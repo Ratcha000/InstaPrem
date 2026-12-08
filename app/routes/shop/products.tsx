@@ -1,8 +1,10 @@
+import { Fragment } from "react";
 import { Form, Link, useNavigation, useRouteLoaderData, useSubmit } from "react-router";
 import type { Route } from "./+types/products";
 import { searchProducts, type ProductQuery } from "~/lib/catalog.server";
 import { parseBaht } from "~/lib/money";
 import { CategoryLogo, ProductCard } from "~/components/ui";
+import { HangingLights, XMAS, XmasEmptyArt } from "~/components/xmas";
 import type { loader as layoutLoader } from "./layout";
 
 const SORTS = [
@@ -54,7 +56,7 @@ export default function Products({ loaderData }: Route.ComponentProps) {
           {[{ slug: "", name: "ทั้งหมด", icon: null as string | null }, ...(shop?.categories ?? [])].map((c) => (
             <label
               key={c.slug}
-              className={`flex shrink-0 cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-sm md:rounded-xl md:border-0 md:px-3 ${
+              className={`relative flex shrink-0 cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-sm md:rounded-xl md:border-0 md:px-3 ${
                 (query.cat ?? "") === c.slug ? "border-brand-600 bg-brand-50 font-semibold text-brand-700" : "border-slate-200 bg-white"
               }`}
             >
@@ -89,10 +91,22 @@ export default function Products({ loaderData }: Route.ComponentProps) {
           </h1>
           {hasFilter && <Link to="/products" className="text-sm text-brand-700">ล้างตัวกรอง</Link>}
         </div>
+        {products.length > 0 && <HangingLights className="-mt-1 mb-2" />}
         <div className={`grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 lg:grid-cols-4 ${busy ? "opacity-50" : ""}`}>
-          {products.map((p) => <ProductCard key={p.id} p={p} />)}
+          {products.map((p, i) => (
+            <Fragment key={p.id}>
+              {/* คั่นทุก 12 ชิ้น (หารลงตัวทั้ง 2/3/4 คอลัมน์) */}
+              {XMAS && i > 0 && i % 12 === 0 && <HangingLights seed={i / 12} className="col-span-full my-2" />}
+              <ProductCard p={p} />
+            </Fragment>
+          ))}
         </div>
-        {!products.length && <p className="py-16 text-center text-slate-500">ไม่พบสินค้าที่ตรงกับเงื่อนไข</p>}
+        {!products.length && (
+          <div className="py-16 text-center text-slate-500">
+            {XMAS && <XmasEmptyArt name="snowflake" className="opacity-70" />}
+            <p>ไม่พบสินค้าที่ตรงกับเงื่อนไข</p>
+          </div>
+        )}
       </section>
     </div>
   );

@@ -5,6 +5,7 @@ import { formatBaht } from "~/lib/money";
 import { Alert, ProductImage } from "~/components/ui";
 import type { loader as cartApi } from "../api.cart";
 import { Icon } from "~/components/icons";
+import { XMAS, XmasEmptyArt } from "~/components/xmas";
 
 export function meta() {
   return [{ title: "ตะกร้าสินค้า" }];
@@ -31,7 +32,7 @@ export default function Cart() {
   if (!lines.length) {
     return (
       <div className="py-20 text-center">
-        <Icon name="cart" className="mx-auto h-14 w-14 text-slate-300" />
+        {XMAS ? <XmasEmptyArt name="ginger" /> : <Icon name="cart" className="mx-auto h-14 w-14 text-slate-300" />}
         <p className="mt-4 text-slate-500">ตะกร้าว่างเปล่า</p>
         <Link to="/products" className="btn-primary mt-6">เลือกซื้อสินค้า</Link>
       </div>

@@ -7,6 +7,7 @@ import { customerUnreadCount } from "~/lib/tickets.server";
 import { useCart } from "~/lib/cart";
 import { Avatar } from "~/components/ui";
 import { Icon } from "~/components/icons";
+import { Lights, Ornament, Snowfall, XMAS } from "~/components/xmas";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const [settings, categories, customer] = await Promise.all([getSettings(), activeCategories(), getCustomer(request)]);
@@ -81,7 +82,8 @@ export default function ShopLayout({ loaderData }: Route.ComponentProps) {
   const q = location.pathname === "/products" ? new URLSearchParams(location.search).get("q") ?? "" : "";
 
   return (
-    <div className="flex min-h-dvh flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+    <div className={`flex min-h-dvh flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 ${XMAS ? "theme-xmas" : ""}`}>
+      <Snowfall />
       <header className="sticky top-0 z-30 border-b border-white/60 bg-white/70 shadow-[0_1px_0_rgba(15,23,42,0.04)] backdrop-blur-xl backdrop-saturate-150">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 md:h-16">
           <Link to="/" className="flex shrink-0 items-center gap-2 text-lg font-bold tracking-tight">
@@ -122,20 +124,21 @@ export default function ShopLayout({ loaderData }: Route.ComponentProps) {
           </nav>
         </div>
       </header>
+      <Lights />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 md:py-8">
         <Outlet />
       </main>
 
-      <footer className="mt-16 border-t border-slate-200 bg-white">
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 text-sm md:grid-cols-[1.5fr_1fr_1fr]">
-          <div>
-            <div className="bg-gradient-to-r from-brand-700 to-fuchsia-600 bg-clip-text text-lg font-bold text-transparent">{shopName}</div>
-            <p className="mt-2 max-w-xs text-slate-500">บัญชีแอปพรีเมียม ส่งรหัสอัตโนมัติหลังชำระเงิน ตรวจสลิปด้วยระบบ</p>
+      <footer className="relative mt-16 border-t border-slate-200 bg-white">
+        <Ornament name="dog" className="absolute -top-[42px] right-4 h-auto w-[72px] md:right-10 md:-top-[52px] md:w-[90px]" />
+        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-4 gap-y-6 px-4 py-7 text-sm md:grid-cols-[1.5fr_1fr_1fr] md:gap-8 md:py-10">
+          <div className="col-span-2 md:col-span-1">
+            <div className="bg-gradient-to-r from-brand-700 to-fuchsia-600 bg-clip-text text-base font-bold text-transparent md:text-lg">{shopName}</div>
           </div>
           <div>
             <div className="font-semibold text-slate-900">ร้านค้า</div>
-            <ul className="mt-3 space-y-2 text-slate-500">
+            <ul className="mt-2 space-y-1.5 text-slate-500 md:mt-3 md:space-y-2">
               <li><Link to="/products" className="hover:text-brand-700">สินค้าทั้งหมด</Link></li>
               <li><Link to="/cart" className="hover:text-brand-700">ตะกร้าสินค้า</Link></li>
               <li><Link to="/account" className="hover:text-brand-700">บัญชีของฉัน / ประวัติการซื้อ</Link></li>
@@ -143,7 +146,7 @@ export default function ShopLayout({ loaderData }: Route.ComponentProps) {
           </div>
           <div>
             <div className="font-semibold text-slate-900">ช่วยเหลือ</div>
-            <ul className="mt-3 space-y-2 text-slate-500">
+            <ul className="mt-2 space-y-1.5 text-slate-500 md:mt-3 md:space-y-2">
               <li><Link to="/terms" className="hover:text-brand-700">เงื่อนไขการใช้งาน</Link></li>
               <li><Link to="/privacy" className="hover:text-brand-700">นโยบายความเป็นส่วนตัว</Link></li>
               {contactLine && <li>ติดต่อ: {contactLine}</li>}

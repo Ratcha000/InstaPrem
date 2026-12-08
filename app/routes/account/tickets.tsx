@@ -6,6 +6,7 @@ import { requireCustomer } from "~/lib/auth.server";
 import { TICKET_TOPICS, isClosed } from "~/lib/tickets";
 import { Alert, TicketStatusBadge, formatDate } from "~/components/ui";
 import { Icon } from "~/components/icons";
+import { XMAS, XmasEmptyArt } from "~/components/xmas";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const customer = await requireCustomer(request);
@@ -55,9 +56,13 @@ export default function Tickets({ loaderData }: Route.ComponentProps) {
 
       {!tickets.length && (
         <div className="card flex flex-col items-center px-6 py-12 text-center">
-          <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
-            <Icon name="check" className="h-7 w-7" />
-          </span>
+          {XMAS ? (
+            <XmasEmptyArt name="bauble" />
+          ) : (
+            <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+              <Icon name="check" className="h-7 w-7" />
+            </span>
+          )}
           <p className="text-sm text-slate-500">ยังไม่มีเรื่องที่แจ้ง</p>
         </div>
       )}

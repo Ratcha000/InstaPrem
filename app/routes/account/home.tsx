@@ -9,6 +9,7 @@ import { ordersByCustomer, purchasesByCustomer } from "~/lib/tickets.server";
 import { ProductImage, StatusBadge, TicketStatusBadge, formatDate } from "~/components/ui";
 import { CredentialList } from "~/components/credential";
 import { Icon } from "~/components/icons";
+import { XMAS, XmasEmptyArt } from "~/components/xmas";
 import { Pagination } from "~/components/pagination";
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -88,10 +89,11 @@ const reportable = (i: Item) => !i.ticket || isClosed(i.ticket.status);
 
 export default function AccountHome({ loaderData }: Route.ComponentProps) {
   const { items, orders, page, pages, categories, categoryId } = loaderData;
-  const [sp] = useSearchParams();
-  /** ลิงก์ที่คง filter เดิมไว้ */
+  const [sp, setSp] = useSearchParams();
+  /** ลิงก์ที่คง filter เดิมไว้ (ไม่พา ?select=1 ไปด้วย — ใช้แค่เปิดโหมดเลือกตอนเข้าหน้า) */
   const href = (next: { page?: number; cat?: number | null }) => {
     const q = new URLSearchParams(sp);
+    q.delete("select");
     if ("cat" in next) {
       q.delete("page");
       if (next.cat == null) q.delete("cat");
@@ -123,6 +125,11 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
     setSelecting(false);
     setSelected(new Set());
     setCopyState("idle");
+    if (sp.has("select")) {
+      const q = new URLSearchParams(sp);
+      q.delete("select");
+      setSp(q, { replace: true, preventScrollReset: true });
+    }
   };
 
   const query = [...selected].map((id) => `item=${id}`).join("&");
@@ -365,9 +372,13 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
 function EmptyState({ text, children }: { text: string; children: React.ReactNode }) {
   return (
     <div className="card flex flex-col items-center px-6 py-12 text-center">
-      <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
-        <Icon name="box" className="h-7 w-7" />
-      </span>
+      {XMAS ? (
+        <XmasEmptyArt name="ginger" />
+      ) : (
+        <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
+          <Icon name="box" className="h-7 w-7" />
+        </span>
+      )}
       <p className="mb-5 text-sm text-slate-500">{text}</p>
       {children}
     </div>

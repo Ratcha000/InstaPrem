@@ -6,6 +6,8 @@ import { Icon, type IconName } from "~/components/icons";
 import { HeroRing, heroItems } from "~/components/hero-ring";
 import { Reveal, useTilt } from "~/components/motion";
 import { brandFor } from "~/lib/brands";
+import { HangingLights, Ornament, XMAS } from "~/components/xmas";
+import { XmasHero } from "~/components/xmas-hero";
 import type { loader as layoutLoader } from "./layout";
 
 export async function loader() {
@@ -24,7 +26,12 @@ function SectionHead({ eyebrow, title, link }: { eyebrow?: string; title: string
   return (
     <div className="mb-4 flex items-end justify-between gap-4">
       <div>
-        {eyebrow && <div className="text-xs font-semibold uppercase tracking-wider text-brand-600">{eyebrow}</div>}
+        {eyebrow && (
+          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand-600">
+            <Ornament name="star" className="h-3.5 w-3.5" />
+            {eyebrow}
+          </div>
+        )}
         <h2 className="text-xl font-bold tracking-tight md:text-2xl">{title}</h2>
       </div>
       {link && (
@@ -134,7 +141,7 @@ function AppCard({ c, count }: { c: { name: string; slug: string; icon: string |
     <Link
       ref={ref}
       to={`/products?cat=${encodeURIComponent(c.slug)}`}
-      className="tilt shine group relative flex flex-col items-center gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-sm transition-shadow hover:shadow-xl"
+      className={`tilt shine group relative flex flex-col items-center gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-sm transition-shadow hover:shadow-xl ${XMAS ? "xmas-card xmas-stripe" : ""}`}
       style={{ "--brand": color } as React.CSSProperties}
     >
       <div
@@ -166,7 +173,11 @@ export default function Home({ loaderData }: Route.ComponentProps) {
 
   return (
     <>
-      <Hero shopName={shop?.shopName} tagline={shop?.tagline} categories={categories} />
+      {XMAS ? (
+        <XmasHero shopName={shop?.shopName} tagline={shop?.tagline} categories={categories} />
+      ) : (
+        <Hero shopName={shop?.shopName} tagline={shop?.tagline} categories={categories} />
+      )}
       <LogoMarquee categories={categories} />
 
       {categories.length > 0 && (
@@ -183,6 +194,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
 
       {empty && <p className="mt-12 text-center text-slate-500">ยังไม่มีสินค้า เพิ่มสินค้าได้ที่หลังบ้าน</p>}
       <Section eyebrow="Featured" title="แนะนำสำหรับคุณ" products={featured} />
+      {featured.length > 0 && bestSellers.length > 0 && <HangingLights seed={1} className="-mb-6 mt-10" />}
       <Section eyebrow="Best sellers" title="ขายดี" link="/products?sort=popular" products={bestSellers} />
 
       <Reveal as="section" className="mt-16">
