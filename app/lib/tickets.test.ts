@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseIdToken, pkceChallenge } from "./google-oauth.server";
-import { safeNext } from "./safe-next";
+import { returnTo, safeNext } from "./safe-next";
 import { closeStatusFor, isClosed, isTicketResolution, isTicketTopic, parseImages, ticketIdFromImageKey, ticketStep } from "./tickets";
 
 describe("tickets", () => {
@@ -45,6 +45,22 @@ describe("safeNext", () => {
     expect(safeNext("/\\evil.com")).toBe("/account");
     expect(safeNext("https://evil.com")).toBe("/account");
     expect(safeNext(null, "/")).toBe("/");
+  });
+  it("turns background data URLs back into page URLs", () => {
+    expect(safeNext("/account.data?_routes=routes%2Faccount%2Flayout%2Croutes%2Faccount%2Fhome")).toBe("/account");
+    expect(safeNext("/account/tickets.data")).toBe("/account/tickets");
+    expect(safeNext("/products.data?cat=netflix&_routes=x")).toBe("/products?cat=netflix");
+    expect(safeNext("/_root.data")).toBe("/");
+    expect(safeNext("/account?tab=1")).toBe("/account?tab=1");
+  });
+});
+
+describe("returnTo", () => {
+  it("uses the page URL, not the data request URL", () => {
+    expect(returnTo(new Request("https://shop.test/account.data?_routes=routes%2Faccount%2Fhome"))).toBe("/account");
+    expect(returnTo(new Request("https://shop.test/order/abc.data?x=1"))).toBe("/order/abc?x=1");
+    expect(returnTo(new Request("https://shop.test/checkout?buy=3"))).toBe("/checkout?buy=3");
+    expect(returnTo(new Request("https://shop.test/_root.data"))).toBe("/");
   });
 });
 

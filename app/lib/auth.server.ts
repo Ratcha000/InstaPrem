@@ -4,6 +4,7 @@ import { and, eq, gt, lt } from "drizzle-orm";
 import { getDb, schema } from "~/db/client.server";
 import { randomToken, sha256 } from "./crypto.server";
 import { can, parsePermissions, type Permission } from "./permissions";
+import { returnTo } from "./safe-next";
 
 const ADMIN_SESSION_DAYS = 7;
 const CUSTOMER_SESSION_DAYS = 30;
@@ -75,9 +76,8 @@ export async function getAdmin(request: Request): Promise<AdminUser | null> {
  */
 export async function requireAdmin(request: Request, perm?: Permission | "master"): Promise<AdminUser> {
   const admin = await getAdmin(request);
-  const url = new URL(request.url);
   if (!admin) {
-    throw redirect(`/admin/login?next=${encodeURIComponent(url.pathname + url.search)}`);
+    throw redirect(`/admin/login?next=${encodeURIComponent(returnTo(request))}`);
   }
   if (perm && !can(admin, perm)) {
     throw data("คุณไม่มีสิทธิ์เข้าถึงส่วนนี้ — ติดต่อ Master เพื่อขอสิทธิ์", { status: 403 });
@@ -179,8 +179,7 @@ export async function getCustomer(request: Request): Promise<Customer | null> {
 export async function requireCustomer(request: Request): Promise<Customer> {
   const customer = await getCustomer(request);
   if (!customer) {
-    const url = new URL(request.url);
-    throw redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
+    throw redirect(`/login?next=${encodeURIComponent(returnTo(request))}`);
   }
   return customer;
 }
