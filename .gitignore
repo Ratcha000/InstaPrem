@@ -15,3 +15,6 @@ worker-configuration.d.ts
 
 !.dev.vars.example
 !.env.example
+
+# Playwright MCP (ภาพหน้าจอ / log ตอนทดสอบ)
+/.playwright-mcp/
