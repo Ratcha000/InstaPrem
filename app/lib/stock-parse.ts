@@ -19,41 +19,81 @@ export function parseDate(input: string): number | null {
 
 export type ParsedStock = { credential: Credential; expiresAt: number | null };
 
+/** ผลตรวจทีละแถว (ใช้แสดงตัวอย่างก่อนบันทึก และตรวจซ้ำฝั่ง server) */
+export type StockRow = {
+  line: number;
+  credential: Credential | null;
+  expiresAt: number | null;
+  /** ผิดแน่ → บันทึกไม่ได้ */
+  error?: string;
+  /** น่าสงสัย → ต้องกดยืนยันก่อนบันทึก */
+  warnings: string[];
+};
+
+const looksLikeFragment = (v: string) => parseDate(v) != null || /^\d{1,6}$/.test(v);
+
 /**
  * แต่ละบรรทัด: อีเมล | รหัสผ่าน | จอ/โปรไฟล์ | PIN | วันหมดอายุ | หมายเหตุ
  * คั่นด้วย | หรือ tab หรือ , (คอลัมน์ท้ายๆ เว้นได้)
  */
-export function parseStockLines(
+export function analyzeStockLines(
   text: string,
   defaults: { profile?: string; expiresAt?: number | null },
   now = Date.now(),
-): { items: ParsedStock[]; errors: string[] } {
-  const items: ParsedStock[] = [];
-  const errors: string[] = [];
+): StockRow[] {
+  const rows: StockRow[] = [];
+  const seen = new Map<string, number>();
   text.split(/\r?\n/).forEach((raw, idx) => {
     const line = raw.trim();
     if (!line || line.startsWith("#")) return;
+    const row: StockRow = { line: idx + 1, credential: null, expiresAt: null, warnings: [] };
+    rows.push(row);
     const sep = line.includes("|") ? "|" : line.includes("\t") ? "\t" : ",";
     const [email = "", password = "", profile = "", pin = "", exp = "", ...note] = line.split(sep).map((x) => x.trim());
-    if (!email) return errors.push(`บรรทัด ${idx + 1}: ไม่มีอีเมล/ชื่อผู้ใช้`);
+    if (!email) return void (row.error = "ไม่มีอีเมล/ชื่อผู้ใช้");
     let expiresAt = defaults.expiresAt ?? null;
     if (exp) {
       const d = parseDate(exp);
-      if (d == null) return errors.push(`บรรทัด ${idx + 1}: วันหมดอายุ "${exp}" ไม่ถูกต้อง (ไม่มีวันนี้ในปฏิทิน หรือรูปแบบผิด)`);
+      if (d == null) return void (row.error = `วันหมดอายุ "${exp}" ไม่ถูกต้อง (ไม่มีวันนี้ในปฏิทิน หรือรูปแบบผิด)`);
       expiresAt = d;
     }
     // สต็อกที่หมดอายุแล้วขายไม่ได้ตลอดไป → ไม่รับเข้า กันพิมพ์ปีผิด (เช่น 2025 แทน 2026)
     if (expiresAt != null && expiresAt < now) {
-      return errors.push(`บรรทัด ${idx + 1}: วันหมดอายุ${exp ? ` "${exp}"` : "เริ่มต้น"} ผ่านมาแล้ว`);
+      return void (row.error = `วันหมดอายุ${exp ? ` "${exp}"` : "เริ่มต้น"} ผ่านมาแล้ว`);
     }
     const credential: Credential = { email };
     if (password) credential.password = password;
     if (profile || defaults.profile) credential.profile = profile || defaults.profile;
     if (pin) credential.pin = pin;
     if (note.length) credential.note = note.join(sep === "," ? ", " : " ");
-    items.push({ credential, expiresAt });
+    row.credential = credential;
+    row.expiresAt = expiresAt;
+
+    // แถวที่กด Enter กลางแถว จะแตกเป็นเศษ เช่น "1234 | 2026-12-31" → อีเมลเป็นตัวเลข/วันที่
+    if (looksLikeFragment(email) || (password && parseDate(password) != null)) {
+      row.warnings.push("ข้อมูลอยู่ผิดช่อง — แถวนี้อาจถูกตัดขึ้นบรรทัดใหม่");
+    } else if (!password) {
+      row.warnings.push("ไม่มีรหัสผ่าน");
+    }
+    const key = `${email.toLowerCase()}|${credential.profile ?? ""}`;
+    const dup = seen.get(key);
+    if (dup) row.warnings.push(`ซ้ำกับบรรทัด ${dup}`);
+    else seen.set(key, row.line);
   });
-  return { items, errors };
+  return rows;
+}
+
+export function parseStockLines(
+  text: string,
+  defaults: { profile?: string; expiresAt?: number | null },
+  now = Date.now(),
+): { items: ParsedStock[]; errors: string[]; warnings: string[] } {
+  const rows = analyzeStockLines(text, defaults, now);
+  return {
+    items: rows.flatMap((r) => (r.credential && !r.error ? [{ credential: r.credential, expiresAt: r.expiresAt }] : [])),
+    errors: rows.flatMap((r) => (r.error ? [`บรรทัด ${r.line}: ${r.error}`] : [])),
+    warnings: rows.flatMap((r) => (!r.error ? r.warnings.map((w) => `บรรทัด ${r.line}: ${w}`) : [])),
+  };
 }
 
 export function maskLabel(c: Credential): string {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formatBaht, parseBaht } from "./money";
 import { crc16, promptPayPayload } from "./promptpay";
 import { maskedAccountMatches, nameMatches } from "./slip-match";
-import { maskLabel, parseDate, parseStockLines } from "./stock-parse";
+import { analyzeStockLines, maskLabel, parseDate, parseStockLines } from "./stock-parse";
 
 describe("money", () => {
   it("parses baht to satang", () => {
@@ -90,5 +90,22 @@ describe("stock import", () => {
   });
   it("masks label", () => {
     expect(maskLabel({ email: "nf1@mail.com", profile: "จอ 1" })).toBe("nf***@mail.com · จอ 1");
+  });
+});
+
+describe("stock paste warnings", () => {
+  const now = Date.UTC(2026, 0, 1);
+  it("flags a row that was split by a stray newline", () => {
+    const rows = analyzeStockLines("a@x.com | p1 | จอ 1\n1234 | 2026-12-31", {}, now);
+    expect(rows[0].warnings).toEqual([]);
+    expect(rows[1].warnings).toEqual([expect.stringContaining("ผิดช่อง")]);
+  });
+  it("flags missing password and duplicates", () => {
+    const r = parseStockLines("a@x.com\nb@x.com|p\nB@x.com|q", {}, now);
+    expect(r.items).toHaveLength(3);
+    expect(r.warnings).toEqual(["บรรทัด 1: ไม่มีรหัสผ่าน", "บรรทัด 3: ซ้ำกับบรรทัด 2"]);
+  });
+  it("does not warn for different profiles of the same account", () => {
+    expect(parseStockLines("a@x.com|p|จอ 1\na@x.com|p|จอ 2", {}, now).warnings).toEqual([]);
   });
 });
