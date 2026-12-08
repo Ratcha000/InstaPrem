@@ -106,7 +106,7 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
   };
   const allCount = categories.reduce((n, c) => n + c.n, 0);
   const days = useMemo(() => groupItems(items), [items]);
-  const [selecting, setSelecting] = useState(false);
+  const [selecting, setSelecting] = useState(() => sp.get("select") === "1");
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [copyState, setCopyState] = useState<"idle" | "busy" | "done" | "error">("idle");
@@ -174,21 +174,29 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
   const reportUrl = `/account/tickets/new?${chosen.map((i) => `item=${i.id}`).join("&")}`;
 
   return (
-    <div className={`space-y-6 ${selecting ? "pb-24" : ""}`}>
+    <div className={`space-y-6 ${selecting ? "pb-44 md:pb-28" : ""}`}>
       {orders.length > 0 && (
         <section>
-          <h2 className="mb-2 font-semibold">คำสั่งซื้อที่ยังไม่เสร็จ</h2>
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700">
+            <Icon name="receipt" className="h-4 w-4 text-amber-600" /> คำสั่งซื้อที่ยังไม่เสร็จ
+          </h2>
           <ul className="space-y-2">
             {orders.map((o) => (
               <li key={o.code}>
-                <Link to={`/order/${o.token}`} className="card flex items-center justify-between gap-3 p-4 hover:border-brand-500">
-                  <div>
-                    <div className="font-semibold">{o.code}</div>
-                    <div className="text-xs text-slate-500">{formatDate(o.createdAt, true)}</div>
+                <Link
+                  to={`/order/${o.token}`}
+                  className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 transition hover:border-amber-400"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">{o.code}</span>
+                      <StatusBadge status={o.status} />
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500">{formatDate(o.createdAt, true)}</div>
                   </div>
                   <div className="text-right">
                     <div className="font-bold">{formatBaht(o.total)}</div>
-                    <StatusBadge status={o.status} />
+                    <div className="text-xs font-medium text-amber-700">ดูคำสั่งซื้อ ›</div>
                   </div>
                 </Link>
               </li>
@@ -198,21 +206,23 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
       )}
 
       <section>
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-          <h2 className="font-semibold">สินค้าที่ซื้อแล้ว</h2>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold">สินค้าที่ซื้อแล้ว</h2>
+          </div>
           {items.length > 0 &&
             (selecting ? (
-              <button type="button" onClick={stopSelecting} className="btn-ghost min-h-9 text-sm">
+              <button type="button" onClick={stopSelecting} className="btn-outline min-h-10 shrink-0 text-sm">
                 ยกเลิก
               </button>
             ) : (
-              <button type="button" onClick={() => setSelecting(true)} className="btn-outline min-h-9 text-sm">
-                <Icon name="check" className="h-4 w-4" /> เลือก
+              <button type="button" onClick={() => setSelecting(true)} className="btn-outline min-h-10 shrink-0 text-sm">
+                <Icon name="check" className="h-4 w-4" /> เลือกหลายชิ้น
               </button>
             ))}
         </div>
         {categories.length > 1 && (
-          <nav aria-label="กรองตามหมวดหมู่" className="-mx-1 mb-4 flex gap-2 overflow-x-auto px-1 pb-1">
+          <nav aria-label="กรองตามหมวดหมู่" className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
             <CategoryChip to={href({ cat: null })} active={categoryId == null} label="ทั้งหมด" n={allCount} />
             {categories.map((c) => (
               <CategoryChip key={c.id} to={href({ cat: c.id })} active={categoryId === c.id} label={c.name} n={c.n} />
@@ -220,30 +230,24 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
           </nav>
         )}
         {!items.length && categoryId != null && (
-          <div className="card py-12 text-center text-slate-500">
-            ไม่มีสินค้าในหมวดนี้
-            <div className="mt-4">
-              <Link to={href({ cat: null })} className="btn-outline">
-                ดูทั้งหมด
-              </Link>
-            </div>
-          </div>
+          <EmptyState text="ไม่มีสินค้าในหมวดนี้">
+            <Link to={href({ cat: null })} className="btn-outline">
+              ดูทั้งหมด
+            </Link>
+          </EmptyState>
         )}
         {!items.length && categoryId == null && (
-          <div className="card py-12 text-center text-slate-500">
-            ยังไม่มีสินค้า
-            <div className="mt-4">
-              <Link to="/products" className="btn-primary">
-                เลือกซื้อสินค้า
-              </Link>
-            </div>
-          </div>
+          <EmptyState text="ยังไม่มีสินค้า สินค้าที่ซื้อจะแสดงที่นี่พร้อมรหัสใช้งาน">
+            <Link to="/products" className="btn-primary">
+              เลือกซื้อสินค้า
+            </Link>
+          </EmptyState>
         )}
 
         <div className="space-y-6">
           {days.map((day) => (
             <div key={day.key}>
-              <h3 className="sticky top-14 z-10 -mx-1 mb-2 flex items-center gap-2 bg-slate-50/90 px-1 py-1.5 text-sm font-semibold text-slate-700 backdrop-blur md:top-16">
+              <h3 className="sticky top-14 z-10 -mx-4 mb-2 flex items-center gap-2 bg-slate-50/95 px-4 py-2 text-xs font-semibold text-slate-600 backdrop-blur md:top-16 md:mx-0 md:px-1">
                 <Icon name="history" className="h-4 w-4 text-brand-600" />
                 {day.label}
                 <span className="font-normal text-slate-400">· {day.count} ชิ้น</span>
@@ -255,29 +259,33 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
                   const some = !all && ids.some((id) => selected.has(id));
                   return (
                     <div key={o.code} className="card overflow-hidden">
-                      <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-3 py-2">
+                      <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/70 px-3 py-2">
                         {selecting && (
-                          <input
-                            type="checkbox"
-                            aria-label={`เลือกทุกชิ้นในออเดอร์ ${o.code}`}
-                            className="h-5 w-5 shrink-0 accent-brand-600 disabled:opacity-30"
-                            checked={all}
-                            ref={(el) => {
-                              if (el) el.indeterminate = some;
-                            }}
-                            disabled={!ids.length || (full && !all && !some)}
-                            onChange={() => toggleOrder(o)}
-                          />
+                          <label className="-m-1 flex shrink-0 cursor-pointer items-center p-1">
+                            <input
+                              type="checkbox"
+                              aria-label={`เลือกทุกชิ้นในออเดอร์ ${o.code}`}
+                              className="h-5 w-5 accent-brand-600 disabled:opacity-30"
+                              checked={all}
+                              ref={(el) => {
+                                if (el) el.indeterminate = some;
+                              }}
+                              disabled={!ids.length || (full && !all && !some)}
+                              onChange={() => toggleOrder(o)}
+                            />
+                          </label>
                         )}
-                        <div className="min-w-0 flex-1 text-sm">
-                          <span className="font-semibold">ออเดอร์ {o.code}</span>
-                          <span className="text-slate-500">
-                            {" "}
-                            · {timeLabel(o.paidAt)} น. · {o.items.length} ชิ้น
-                          </span>
+                        <div className="min-w-0 flex-1 leading-tight">
+                          <div className="truncate text-sm font-semibold">ออเดอร์ {o.code}</div>
+                          <div className="text-xs text-slate-500">
+                            {timeLabel(o.paidAt)} น. · {o.items.length} ชิ้น
+                          </div>
                         </div>
-                        <Link to={`/order/${o.token}`} className="shrink-0 text-xs font-medium text-brand-700 hover:underline">
-                          ดูรายละเอียดทั้งออเดอร์
+                        <Link
+                          to={`/order/${o.token}`}
+                          className="inline-flex min-h-9 shrink-0 items-center rounded-lg px-2 text-xs font-medium text-brand-700 hover:bg-brand-50"
+                        >
+                          ดูออเดอร์ ›
                         </Link>
                       </div>
                       <ul className="divide-y divide-slate-100">
@@ -306,43 +314,62 @@ export default function AccountHome({ loaderData }: Route.ComponentProps) {
 
       {selecting && (
         <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 px-3 pb-3 md:bottom-0 md:pb-5">
-          <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur">
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1 text-sm">
-                {selected.size ? (
-                  <>
-                    เลือกแล้ว <b>{selected.size}</b> ชิ้น
-                    {full && <span className="text-xs text-amber-700"> (ครบ {MAX_BULK_ITEMS})</span>}
-                  </>
-                ) : (
-                  <span className="text-slate-500">แตะสินค้าเพื่อเลือก (สูงสุด {MAX_BULK_ITEMS} ชิ้น)</span>
-                )}
-              </div>
+          <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-xl backdrop-blur md:flex md:items-center md:gap-3">
+            <div className="mb-2 flex items-center gap-2 text-sm md:mb-0 md:min-w-0 md:flex-1">
+              <span
+                className={`flex h-7 min-w-7 items-center justify-center rounded-full px-2 text-sm font-bold ${
+                  selected.size ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                {selected.size}
+              </span>
+              <span className="min-w-0 flex-1 text-slate-600">
+                {selected.size ? "ชิ้นที่เลือก" : `ยังไม่ได้เลือก (สูงสุด ${MAX_BULK_ITEMS} ชิ้น)`}
+                {full && <span className="text-xs text-amber-700"> · ครบ {MAX_BULK_ITEMS} ชิ้นแล้ว</span>}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 md:flex">
               <button
                 type="button"
-                className="btn-outline min-h-10 px-3 text-sm"
+                className="btn-outline min-h-11 text-sm"
                 disabled={!selected.size || copyState === "busy"}
                 onClick={copySelected}
               >
-                {copyState === "busy" ? "กำลังคัดลอก…" : copyState === "done" ? "คัดลอกแล้ว ✓" : "คัดลอก"}
+                {copyState === "busy" ? "กำลังคัดลอก…" : copyState === "done" ? "คัดลอกแล้ว ✓" : "คัดลอกรหัส"}
               </button>
               {reportCount > 0 ? (
-                <Link to={reportUrl} className="btn min-h-10 bg-rose-600 px-3 text-sm text-white hover:bg-rose-700">
+                <Link to={reportUrl} className="btn-danger min-h-11 text-sm">
                   <Icon name="alert" className="h-4 w-4" /> แจ้งปัญหา
                 </Link>
               ) : (
-                <button type="button" disabled className="btn min-h-10 bg-rose-600 px-3 text-sm text-white opacity-40">
+                <button type="button" disabled className="btn-danger min-h-11 text-sm">
                   <Icon name="alert" className="h-4 w-4" /> แจ้งปัญหา
                 </button>
               )}
             </div>
             {copyState === "error" && (
-              <p className="mt-2 text-xs text-rose-600">คัดลอกไม่สำเร็จ กรุณาลองใหม่ หรือเปิด "รายละเอียด" แล้วคัดลอกทีละชิ้น</p>
+              <p className="mt-2 text-xs text-rose-600 md:hidden">คัดลอกไม่สำเร็จ กรุณาลองใหม่ หรือเปิดสินค้าแล้วคัดลอกทีละชิ้น</p>
             )}
-            <p className="mt-2 text-xs text-slate-500">ชิ้นที่รอเจ้าหน้าที่อยู่เลือกไม่ได้ — กด "ดูเรื่อง" เพื่อคุยต่อในเรื่องเดิม</p>
           </div>
+          {copyState === "error" && (
+            <p className="mx-auto mt-2 hidden max-w-3xl text-xs text-rose-600 md:block">
+              คัดลอกไม่สำเร็จ กรุณาลองใหม่ หรือเปิดสินค้าแล้วคัดลอกทีละชิ้น
+            </p>
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+function EmptyState({ text, children }: { text: string; children: React.ReactNode }) {
+  return (
+    <div className="card flex flex-col items-center px-6 py-12 text-center">
+      <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
+        <Icon name="box" className="h-7 w-7" />
+      </span>
+      <p className="mb-5 text-sm text-slate-500">{text}</p>
+      {children}
     </div>
   );
 }
@@ -353,17 +380,16 @@ function CategoryChip({ to, active, label, n }: { to: string; active: boolean; l
       to={to}
       preventScrollReset
       aria-current={active ? "page" : undefined}
-      className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm ${
+      className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm ${
         active
           ? "border-brand-600 bg-brand-600 font-semibold text-white"
           : "border-slate-200 bg-white text-slate-700 hover:border-brand-400"
       }`}
     >
-      {label} <span className={active ? "text-white/80" : "text-slate-400"}>{n}</span>
+      {label} <span className={`text-xs ${active ? "text-white/80" : "text-slate-400"}`}>{n}</span>
     </Link>
   );
 }
-
 
 function ItemRow({
   item: i,
@@ -386,68 +412,75 @@ function ItemRow({
   const t = i.ticket;
   const pending = t && !isClosed(t.status);
   return (
-    <li className={selecting && checked ? "bg-brand-50/70" : pending ? "bg-amber-50/60" : ""}>
-      <div className="flex items-center gap-3 p-3">
-        {selecting && (
-          <input
-            type="checkbox"
-            aria-label={`เลือก ${i.productName}`}
-            className="h-5 w-5 shrink-0 accent-brand-600 disabled:opacity-30"
-            checked={checked}
-            disabled={disabled}
-            onChange={onCheck}
-          />
-        )}
+    <li className={selecting && checked ? "bg-brand-50" : open ? "bg-slate-50/60" : ""}>
+      <div className="flex items-center gap-2 pr-3">
         <button
           type="button"
           disabled={selecting && disabled}
           onClick={selecting ? onCheck : onToggle}
           aria-expanded={selecting ? undefined : open}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          aria-pressed={selecting ? checked : undefined}
+          className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-3 text-left disabled:cursor-not-allowed"
         >
-          <ProductImage src={i.image} name={i.productName} className="h-12 w-12 shrink-0 rounded-xl" />
+          {selecting && (
+            <span
+              aria-hidden
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition ${
+                checked ? "border-brand-600 bg-brand-600 text-white" : disabled ? "border-slate-200 bg-slate-100" : "border-slate-300 bg-white"
+              }`}
+            >
+              {checked && <Icon name="check" className="h-4 w-4" />}
+            </span>
+          )}
+          <ProductImage
+            src={i.image}
+            name={i.productName}
+            className={`h-14 w-14 shrink-0 rounded-xl ${selecting && disabled ? "opacity-50" : ""}`}
+          />
           <div className="min-w-0 flex-1">
-            <div className="line-clamp-2 text-sm font-semibold">{i.productName}</div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+            <div className="line-clamp-2 text-sm font-semibold leading-snug">{i.productName}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
               {i.categoryName && <span>{i.categoryName}</span>}
               {i.expiresAt && (
-                <span className={expired ? "font-medium text-rose-600" : ""}>
+                <span className={expired ? "rounded-md bg-rose-50 px-1.5 py-0.5 font-medium text-rose-700" : ""}>
+                  {i.categoryName && !expired && "· "}
                   {expired ? "หมดอายุแล้ว" : "หมดอายุ"} {formatDate(i.expiresAt)}
                 </span>
               )}
-              {t && pending && (
-                <span className="inline-flex items-center gap-1">
-                  <TicketStatusBadge status={t.status} />
-                  {t.unread && <span className="h-2 w-2 rounded-full bg-rose-500" aria-label="มีอัปเดตใหม่" />}
-                </span>
-              )}
-              {t && !pending && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-slate-600">
-                  เคยแจ้ง {t.count} ครั้ง · {t.resolution ? TICKET_RESOLUTION[t.resolution] : "ปิดเรื่อง"}
-                  {t.unread && <span className="h-2 w-2 rounded-full bg-rose-500" aria-label="มีอัปเดตใหม่" />}
-                </span>
-              )}
             </div>
+            {t && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                {pending ? (
+                  <TicketStatusBadge status={t.status} />
+                ) : (
+                  <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-slate-600">
+                    เคยแจ้ง {t.count} ครั้ง · {t.resolution ? TICKET_RESOLUTION[t.resolution] : "ปิดเรื่อง"}
+                  </span>
+                )}
+                {t.unread && (
+                  <span className="inline-flex items-center gap-1 font-medium text-rose-600">
+                    <span className="h-2 w-2 rounded-full bg-rose-500" /> มีอัปเดตใหม่
+                  </span>
+                )}
+              </div>
+            )}
           </div>
           {selecting && pending && <span className="sr-only">กำลังแจ้งปัญหาอยู่ เลือกไม่ได้</span>}
           {!selecting && (
-            <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-brand-700">
-              <span className="hidden sm:inline">{open ? "ซ่อน" : "รายละเอียด"}</span>
-              <svg
-                viewBox="0 0 20 20"
-                className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`}
-                fill="currentColor"
-                aria-hidden
-              >
-                <path d="M5.2 7.2a1 1 0 0 1 1.4 0L10 10.6l3.4-3.4a1 1 0 1 1 1.4 1.4l-4.1 4.1a1 1 0 0 1-1.4 0L5.2 8.6a1 1 0 0 1 0-1.4Z" />
-              </svg>
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
+                open ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-500"
+              }`}
+              aria-hidden
+            >
+              <Icon name="chevronDown" className={`h-5 w-5 transition-transform ${open ? "rotate-180" : ""}`} />
             </span>
           )}
         </button>
         {selecting && pending && t && (
           <Link
             to={`/account/tickets/${t.code}`}
-            className="shrink-0 rounded-lg bg-amber-100 px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-200"
+            className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-amber-100 px-3 text-xs font-medium text-amber-800 hover:bg-amber-200"
           >
             ดูเรื่อง
           </Link>
@@ -476,43 +509,55 @@ function ItemDetail({ item }: { item: Item }) {
   const d = res.item;
   const openTicket = d.tickets.find((t) => !isClosed(t.status));
   return (
-    <div className="mx-3 mb-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
-      <CredentialList credential={d.credential} screenInfo={d.screenInfo} expiresAt={d.expiresAt} />
-      <div className="border-t border-slate-100 bg-slate-50 px-4 py-3">
-        <div className="mb-2 text-xs font-semibold text-slate-500">การแจ้งปัญหาของสินค้าชิ้นนี้</div>
-        {d.tickets.length === 0 && <p className="text-sm text-slate-500">ยังไม่เคยแจ้งปัญหา</p>}
-        <ul className="space-y-1.5">
-          {d.tickets.map((t) => (
-            <li key={t.code}>
-              <Link
-                to={`/account/tickets/${t.code}`}
-                className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200 hover:ring-brand-400"
-              >
-                {t.customerUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" aria-label="มีอัปเดตใหม่" />}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{TICKET_TOPICS[t.topic]}</div>
-                  <div className="text-xs text-slate-500">
-                    {t.code} · {formatDate(t.createdAt, true)}
-                    {t.resolution && ` · ${TICKET_RESOLUTION[t.resolution]}`}
-                  </div>
-                </div>
-                <TicketStatusBadge status={t.status} />
-              </Link>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-3 flex justify-end">
-          {openTicket ? (
-            <Link to={`/account/tickets/${openTicket.code}`} className="btn min-h-9 bg-amber-100 text-xs text-amber-800">
-              ติดตามปัญหา
-            </Link>
-          ) : (
-            <Link to={`/account/tickets/new?item=${d.id}`} className="btn-ghost min-h-9 text-xs text-rose-600">
-              <Icon name="alert" className="h-4 w-4" /> {d.tickets.length ? "แจ้งปัญหาอีกครั้ง" : "แจ้งปัญหาชิ้นนี้"}
-            </Link>
-          )}
+    <div className="mx-3 mb-3 space-y-3">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-2 text-xs font-semibold text-slate-500">
+          <Icon name="lock" className="h-4 w-4" /> ข้อมูลสำหรับเข้าใช้งาน
         </div>
+        <CredentialList credential={d.credential} screenInfo={d.screenInfo} expiresAt={d.expiresAt} />
       </div>
+
+      {d.tickets.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-3">
+          <div className="mb-2 text-xs font-semibold text-slate-500">ประวัติการแจ้งปัญหา</div>
+          <ul className="space-y-1.5">
+            {d.tickets.map((t) => (
+              <li key={t.code}>
+                <Link
+                  to={`/account/tickets/${t.code}`}
+                  className="flex min-h-12 items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm hover:bg-brand-50"
+                >
+                  {t.customerUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" aria-label="มีอัปเดตใหม่" />}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{TICKET_TOPICS[t.topic]}</div>
+                    <div className="text-xs text-slate-500">
+                      {formatDate(t.createdAt, true)}
+                      {t.resolution && ` · ${TICKET_RESOLUTION[t.resolution]}`}
+                    </div>
+                  </div>
+                  <TicketStatusBadge status={t.status} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {openTicket ? (
+        <Link
+          to={`/account/tickets/${openTicket.code}`}
+          className="btn w-full bg-amber-100 text-amber-900 hover:bg-amber-200"
+        >
+          <Icon name="chat" className="h-4 w-4" /> ติดตามเรื่องที่แจ้งอยู่
+        </Link>
+      ) : (
+        <Link
+          to={`/account/tickets/new?item=${d.id}`}
+          className="btn w-full border border-rose-200 bg-white text-rose-600 hover:bg-rose-50"
+        >
+          <Icon name="alert" className="h-4 w-4" /> {d.tickets.length ? "แจ้งปัญหาอีกครั้ง" : "สินค้านี้มีปัญหา? แจ้งเรา"}
+        </Link>
+      )}
     </div>
   );
 }

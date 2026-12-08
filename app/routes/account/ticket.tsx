@@ -81,35 +81,50 @@ export default function TicketPage({ loaderData, actionData }: Route.ComponentPr
 
   return (
     <div className="space-y-4">
-      <Link to="/account/tickets" className="text-sm text-slate-500">← เรื่องที่แจ้งทั้งหมด</Link>
+      <Link to="/account/tickets" className="inline-flex min-h-9 items-center gap-1 text-sm text-slate-500 hover:text-brand-700">
+        <span aria-hidden>‹</span> เรื่องที่แจ้งทั้งหมด
+      </Link>
       <div className="card p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-lg font-bold">{ticket.productName}</h1>
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-lg font-bold leading-snug">{ticket.productName}</h1>
+            <div className="mt-0.5 text-sm text-slate-600">{TICKET_TOPICS[ticket.topic]}</div>
+          </div>
           <TicketStatusBadge status={ticket.status} />
         </div>
-        <div className="text-sm text-slate-500">{ticket.code} · {TICKET_TOPICS[ticket.topic]} · แจ้งเมื่อ {formatDate(ticket.createdAt, true)}</div>
+        <div className="mt-1 text-xs text-slate-400">
+          {ticket.code} · แจ้งเมื่อ {formatDate(ticket.createdAt, true)}
+        </div>
 
-        <ol className="mt-4 flex items-center gap-2 text-xs">
+        <ol className="mt-4 grid grid-cols-3">
           {STEPS.map((label, i) => (
-            <li key={label} className="flex flex-1 items-center gap-2">
-              <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-bold ${i <= step ? "bg-brand-600 text-white" : "bg-slate-200 text-slate-500"}`}>
+            <li key={label} className="relative flex flex-col items-center gap-1.5 text-center">
+              {i > 0 && <span className={`absolute right-1/2 top-3.5 h-0.5 w-full ${i <= step ? "bg-brand-500" : "bg-slate-200"}`} aria-hidden />}
+              <span
+                className={`relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
+                  i <= step ? "bg-brand-600 text-white" : "bg-slate-200 text-slate-500"
+                }`}
+              >
                 {i < step || (i === 2 && step === 2) ? <Icon name="check" className="h-4 w-4" /> : i + 1}
               </span>
-              <span className={i === step ? "font-semibold" : "text-slate-500"}>{label}</span>
-              {i < STEPS.length - 1 && <span className={`h-px flex-1 ${i < step ? "bg-brand-500" : "bg-slate-200"}`} />}
+              <span className={`text-xs ${i === step ? "font-semibold text-slate-800" : "text-slate-500"}`}>{label}</span>
             </li>
           ))}
         </ol>
         {ticket.resolution && (
-          <Alert kind={ticket.resolution === "rejected" ? "warn" : "success"}>
-            <b>ผลการดำเนินการ:</b> {TICKET_RESOLUTION[ticket.resolution]} ({formatDate(ticket.closedAt, true)})
-          </Alert>
+          <div className="mt-4">
+            <Alert kind={ticket.resolution === "rejected" ? "warn" : "success"}>
+              <b>ผลการดำเนินการ:</b> {TICKET_RESOLUTION[ticket.resolution]} ({formatDate(ticket.closedAt, true)})
+            </Alert>
+          </div>
         )}
       </div>
 
       {replacement && (
-        <div className="card overflow-hidden">
-          <div className="bg-emerald-50 px-4 py-2 font-semibold text-emerald-900">บัญชีใหม่ที่เปลี่ยนให้</div>
+        <div className="card overflow-hidden border-emerald-200">
+          <div className="flex items-center gap-2 bg-emerald-50 px-4 py-2.5 font-semibold text-emerald-900">
+            <Icon name="check" className="h-5 w-5" /> บัญชีใหม่ที่เปลี่ยนให้
+          </div>
           <dl className="divide-y divide-slate-100">
             {[
               ["อีเมล / ชื่อผู้ใช้", replacement.credential.email],
@@ -133,18 +148,34 @@ export default function TicketPage({ loaderData, actionData }: Route.ComponentPr
         </div>
       )}
 
-      <TicketThread messages={messages} viewer="customer" />
+      <section>
+        <h2 className="mb-3 text-sm font-semibold text-slate-700">การสนทนา</h2>
+        <TicketThread messages={messages} viewer="customer" />
+      </section>
 
       {closed ? (
         <Alert kind="info">
-          เรื่องนี้ปิดแล้ว หากยังพบปัญหา กรุณาแจ้งเรื่องใหม่ที่ <Link to="/account" className="font-semibold underline">สินค้าของฉัน</Link>
+          เรื่องนี้ปิดแล้ว หากยังพบปัญหา กรุณาแจ้งเรื่องใหม่ที่{" "}
+          <Link to="/account" className="font-semibold underline">
+            สินค้าของฉัน
+          </Link>
         </Alert>
       ) : (
-        <Form key={messages.length} method="post" encType="multipart/form-data" className="card space-y-3 p-4">
-          <textarea name="body" rows={3} required maxLength={MAX_TICKET_BODY} placeholder="พิมพ์ข้อความถึงเจ้าหน้าที่…" className="input" />
+        <Form key={messages.length} method="post" encType="multipart/form-data" className="card space-y-3 p-3">
+          <textarea
+            name="body"
+            rows={3}
+            required
+            maxLength={MAX_TICKET_BODY}
+            placeholder="พิมพ์ข้อความถึงเจ้าหน้าที่…"
+            aria-label="ข้อความถึงเจ้าหน้าที่"
+            className="input"
+          />
           <MultiImageInput name="images" max={MAX_TICKET_IMAGES} />
           {actionData && "error" in actionData && <Alert kind="error">{actionData.error}</Alert>}
-          <button className="btn-primary w-full" disabled={busy}>{busy ? "กำลังส่ง…" : "ส่งข้อความ"}</button>
+          <button className="btn-primary w-full sm:ml-auto sm:flex sm:w-auto sm:px-6" disabled={busy}>
+            {busy ? "กำลังส่ง…" : "ส่งข้อความ"}
+          </button>
         </Form>
       )}
     </div>

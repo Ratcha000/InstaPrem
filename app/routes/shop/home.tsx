@@ -160,7 +160,7 @@ const STEPS: [IconName, string, string][] = [
 
 export default function Home({ loaderData }: Route.ComponentProps) {
   const shop = useRouteLoaderData<typeof layoutLoader>("routes/shop/layout");
-  const { featured, bestSellers, newest, counts } = loaderData;
+  const { featured, bestSellers, counts } = loaderData;
   const categories = shop?.categories ?? [];
   const empty = !featured.length && !bestSellers.length;
 
@@ -184,7 +184,6 @@ export default function Home({ loaderData }: Route.ComponentProps) {
       {empty && <p className="mt-12 text-center text-slate-500">ยังไม่มีสินค้า เพิ่มสินค้าได้ที่หลังบ้าน</p>}
       <Section eyebrow="Featured" title="แนะนำสำหรับคุณ" products={featured} />
       <Section eyebrow="Best sellers" title="ขายดี" link="/products?sort=popular" products={bestSellers} />
-      <Section eyebrow="New" title="มาใหม่" link="/products?sort=new" products={newest} />
 
       <Reveal as="section" className="mt-16">
         <SectionHead eyebrow="How it works" title="ซื้อง่ายใน 3 ขั้นตอน" />
@@ -200,17 +199,6 @@ export default function Home({ loaderData }: Route.ComponentProps) {
             </li>
           ))}
         </ol>
-      </Reveal>
-
-      <Reveal as="section" className="mt-14">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-700 via-brand-600 to-fuchsia-500 px-6 py-10 text-center text-white md:py-14">
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.12)_1px,transparent_1px)] [background-size:18px_18px]" />
-          <h2 className="relative text-2xl font-bold md:text-3xl">พร้อมเริ่มดูแล้วหรือยัง</h2>
-          <p className="relative mx-auto mt-2 max-w-md text-white/85">สั่งซื้อวันนี้ ได้รหัสภายในไม่กี่นาที ตรวจสอบคำสั่งซื้อย้อนหลังได้ด้วยอีเมล</p>
-          <Link to="/products" className="btn relative mt-6 bg-white px-8 text-brand-700 hover:bg-brand-50">
-            ไปที่ร้านค้า
-          </Link>
-        </div>
       </Reveal>
     </>
   );

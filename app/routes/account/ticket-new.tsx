@@ -67,32 +67,34 @@ export default function TicketNew({ loaderData, actionData }: Route.ComponentPro
   const many = items.length > 1;
   return (
     <div className="space-y-4">
-      <Link to="/account" className="text-sm text-slate-500">
-        ← สินค้าของฉัน
+      <Link to="/account" className="inline-flex min-h-9 items-center gap-1 text-sm text-slate-500 hover:text-brand-700">
+        <span aria-hidden>‹</span> สินค้าของฉัน
       </Link>
-      <div className="card p-4">
-        <div className="mb-2 text-xs text-slate-500">
-          {many ? `แจ้งปัญหาสำหรับ ${items.length} ชิ้น (แยกเป็นเรื่องละชิ้น ติดตามสถานะได้ทีละชิ้น)` : "แจ้งปัญหาสำหรับ"}
-        </div>
-        <ul className={many ? "divide-y divide-slate-100" : ""}>
+      <h1 className="text-lg font-bold">แจ้งปัญหาสินค้า</h1>
+
+      <section className="card p-4">
+        <StepTitle n={1} title={many ? `สินค้าที่เลือก ${items.length} ชิ้น` : "สินค้าที่เลือก"} />
+        {many && <p className="mb-2 text-xs text-slate-500">ระบบจะแยกเป็นเรื่องละชิ้น ติดตามสถานะได้ทีละชิ้น</p>}
+        <ul className="divide-y divide-slate-100">
           {items.map((i) => (
-            <li key={i.id} className={many ? "py-2 first:pt-0 last:pb-0" : ""}>
-              <div className="font-semibold">{i.productName}</div>
+            <li key={i.id} className="py-2.5 first:pt-0 last:pb-0">
+              <div className="text-sm font-semibold">{i.productName}</div>
               <div className="text-xs text-slate-500">
                 ออเดอร์ {i.orderCode}
                 {i.expiresAt ? ` · หมดอายุ ${formatDate(i.expiresAt)}` : ""}
               </div>
               {i.prevCount > 0 && (
-                <div className="mt-1 inline-block rounded-md bg-rose-50 px-2 py-0.5 text-xs text-rose-700">
-                  เคยแจ้งแล้ว {i.prevCount} ครั้ง{i.lastResolution ? ` (ล่าสุด: ${TICKET_RESOLUTION[i.lastResolution]})` : ""} —
-                  ครั้งนี้จะเปิดเป็นเรื่องใหม่ เจ้าหน้าที่จะเห็นประวัติเดิมด้วย
+                <div className="mt-1.5 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
+                  เคยแจ้งแล้ว {i.prevCount} ครั้ง{i.lastResolution ? ` (ล่าสุด: ${TICKET_RESOLUTION[i.lastResolution]})` : ""} ครั้งนี้จะเปิดเป็นเรื่องใหม่
+                  เจ้าหน้าที่จะเห็นประวัติเดิมด้วย
                 </div>
               )}
             </li>
           ))}
         </ul>
         {!items.length && <p className="text-sm text-slate-500">ไม่มีสินค้าที่แจ้งได้</p>}
-      </div>
+      </section>
+
       {pending.length > 0 && (
         <Alert kind="warn">
           ข้ามสินค้าที่กำลังแจ้งปัญหาอยู่แล้ว {pending.length} ชิ้น:{" "}
@@ -106,29 +108,31 @@ export default function TicketNew({ loaderData, actionData }: Route.ComponentPro
           ))}
         </Alert>
       )}
+
       {items.length > 0 && (
-        <Form method="post" encType="multipart/form-data" className="card space-y-4 p-4">
-          <fieldset>
-            <legend className="label">ปัญหาที่พบ</legend>
+        <Form method="post" encType="multipart/form-data" className="space-y-4">
+          <fieldset className="card p-4">
+            <legend className="sr-only">ปัญหาที่พบ</legend>
+            <StepTitle n={2} title="ปัญหาที่พบ" />
             <div className="grid gap-2 sm:grid-cols-2">
               {Object.entries(TICKET_TOPICS).map(([k, label]) => (
                 <label
                   key={k}
-                  className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50"
+                  className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 text-sm transition has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50 has-[:checked]:font-semibold has-[:checked]:text-brand-800"
                 >
-                  <input type="radio" name="topic" value={k} required className="h-4 w-4 accent-brand-600" />
+                  <input type="radio" name="topic" value={k} required className="h-5 w-5 shrink-0 accent-brand-600" />
                   {label}
                 </label>
               ))}
             </div>
           </fieldset>
-          <div>
-            <label className="label" htmlFor="body">
-              รายละเอียด
-            </label>
+
+          <div className="card space-y-4 p-4">
+            <StepTitle n={3} title="รายละเอียด" />
             <textarea
               id="body"
               name="body"
+              aria-label="รายละเอียดปัญหา"
               rows={5}
               required
               minLength={5}
@@ -136,18 +140,32 @@ export default function TicketNew({ loaderData, actionData }: Route.ComponentPro
               placeholder="เช่น ข้อความ error ที่ขึ้น, เกิดขึ้นตั้งแต่เมื่อไร, ใช้กับอุปกรณ์อะไร"
               className="input"
             />
+            <div>
+              <div className="label">รูปประกอบ (ไม่บังคับ สูงสุด {MAX_TICKET_IMAGES} รูป)</div>
+              <MultiImageInput name="images" max={MAX_TICKET_IMAGES} />
+              <p className="mt-1 text-xs text-slate-500">
+                แนะนำให้แนบภาพหน้าจอที่ขึ้น error{many ? " · รูปและรายละเอียดจะแนบไปกับทุกชิ้นที่เลือก" : ""}
+              </p>
+            </div>
           </div>
-          <div>
-            <div className="label">รูปประกอบ (ไม่บังคับ สูงสุด {MAX_TICKET_IMAGES} รูป)</div>
-            <MultiImageInput name="images" max={MAX_TICKET_IMAGES} />
-            <p className="mt-1 text-xs text-slate-500">แนะนำให้แนบภาพหน้าจอที่ขึ้น error{many ? " · รูปและรายละเอียดจะแนบไปกับทุกชิ้นที่เลือก" : ""}</p>
-          </div>
+
           {actionData?.error && <Alert kind="error">{actionData.error}</Alert>}
-          <button className="btn-primary w-full" disabled={busy}>
-            {busy ? "กำลังส่ง…" : many ? `ส่งเรื่องแจ้งปัญหา ${items.length} ชิ้น` : "ส่งเรื่องแจ้งปัญหา"}
-          </button>
+          <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 md:static">
+            <button className="btn-primary w-full shadow-lg md:shadow-sm" disabled={busy}>
+              {busy ? "กำลังส่ง…" : many ? `ส่งเรื่องแจ้งปัญหา ${items.length} ชิ้น` : "ส่งเรื่องแจ้งปัญหา"}
+            </button>
+          </div>
         </Form>
       )}
+    </div>
+  );
+}
+
+function StepTitle({ n, title }: { n: number; title: string }) {
+  return (
+    <div className="mb-3 flex items-center gap-2">
+      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">{n}</span>
+      <h2 className="text-sm font-semibold">{title}</h2>
     </div>
   );
 }
