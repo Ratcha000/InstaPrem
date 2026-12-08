@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { Form, useNavigation } from "react-router";
 import type { Route } from "./+types/settings";
 import { renderSVG } from "uqr";
@@ -7,6 +8,7 @@ import { can } from "~/lib/permissions";
 import { promptPayPayload } from "~/lib/promptpay";
 import { DEFAULT_SETTINGS, getSettings, saveSettings, type ShopSettings } from "~/lib/settings.server";
 import { Alert } from "~/components/ui";
+import { COPY_FIELDS, DEFAULT_COPY_ITEM, credentialText, type CopyItem } from "~/lib/credential-text";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const admin = await requireAdmin(request, "settings:view");
@@ -34,6 +36,9 @@ const TEXT_MAX: Partial<Record<keyof ShopSettings, number>> = {
   bankAccountName: 100,
   receiverNames: 1000,
   termsText: 10000,
+  copyHeader: 3000,
+  copyItem: 3000,
+  copyFooter: 3000,
 };
 
 export async function action({ request }: Route.ActionArgs) {
@@ -131,11 +136,127 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
         <Field name="termsText" label="เงื่อนไขการใช้งาน" textarea s={s} />
       </section>
 
+      <CopyTemplateEditor s={s} />
+
       {actionData && "error" in actionData && <Alert kind="error">{actionData.error}</Alert>}
       {actionData && "ok" in actionData && <Alert kind="success">{actionData.ok}</Alert>}
       {canEdit ? <div className="sticky bottom-20 md:bottom-4">
         <button className="btn-primary w-full shadow-lg" disabled={busy}>{busy ? "กำลังบันทึก…" : "บันทึกการตั้งค่า"}</button>
       </div> : <Alert kind="info">คุณดูได้อย่างเดียว ไม่มีสิทธิ์แก้ไข</Alert>}
     </Form>
+  );
+}
+
+/* ---------------- ข้อความตอนลูกค้ากด "คัดลอกทั้งหมด" ---------------- */
+
+const DAY = 86_400_000;
+const SAMPLE: CopyItem[] = [
+  {
+    productName: "YouTube Premium 1 เดือน",
+    categoryName: "YouTube",
+    expiresAt: Date.now() + 30 * DAY,
+    credential: { email: "sample1@gmail.com", password: "Yt#2026", profile: "จอ 1", pin: "1234" },
+  },
+  {
+    productName: "Netflix 4K 1 เดือน",
+    categoryName: "Netflix",
+    expiresAt: Date.now() + 31 * DAY,
+    credential: { email: "sample2@gmail.com", password: "Nf@5566", profile: "โปรไฟล์ 3" },
+  },
+];
+
+const PARTS = [
+  ["copyHeader", "ด้านบน", "สวัสดีคุณ {ลูกค้า} 💖"],
+  ["copyItem", "แต่ละชิ้น", DEFAULT_COPY_ITEM],
+  ["copyFooter", "ด้านล่าง", "ขอบคุณที่ใช้บริการค่ะ 🙏"],
+] as const;
+type Part = (typeof PARTS)[number][0];
+
+function CopyTemplateEditor({ s }: { s: ShopSettings }) {
+  const [v, setV] = useState<Record<Part, string>>({ copyHeader: s.copyHeader, copyItem: s.copyItem, copyFooter: s.copyFooter });
+  const [part, setPart] = useState<Part>("copyItem");
+  const refs = useRef<Partial<Record<Part, HTMLTextAreaElement | null>>>({});
+  const preview = credentialText(SAMPLE, { header: v.copyHeader, item: v.copyItem, footer: v.copyFooter }, {
+    customerName: "สมใจ",
+    orderCode: "OD-7K2M9QXA",
+    shopName: s.shopName,
+    contactLine: s.contactLine || "LINE: @myshop",
+  });
+
+  /** ใส่ {คำ} ตรงตำแหน่งเคอร์เซอร์ */
+  function insert(tag: string) {
+    const el = refs.current[part];
+    const text = `{${tag}}`;
+    const cur = v[part];
+    const start = el?.selectionStart ?? cur.length;
+    const end = el?.selectionEnd ?? cur.length;
+    setV({ ...v, [part]: cur.slice(0, start) + text + cur.slice(end) });
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + text.length, start + text.length);
+    });
+  }
+
+  return (
+    <section className="card space-y-3 p-4">
+      <h2 className="font-semibold">ข้อความ “คัดลอกทั้งหมด”</h2>
+
+      <div className="grid grid-cols-3 rounded-xl bg-slate-100 p-1 text-sm" role="tablist">
+        {PARTS.map(([k, l]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={part === k}
+            onClick={() => setPart(k)}
+            className={`min-h-9 rounded-lg px-2 font-medium transition ${part === k ? "bg-white text-brand-700 shadow-sm" : "text-slate-500"}`}
+          >
+            {l}
+            {k !== "copyItem" && v[k].trim() && <span className="ml-1 text-emerald-600">•</span>}
+          </button>
+        ))}
+      </div>
+
+      {PARTS.map(([k, , example]) => (
+        <div key={k} className={part === k ? "" : "hidden"}>
+          <textarea
+            ref={(el) => {
+              refs.current[k] = el;
+            }}
+            name={k}
+            rows={k === "copyItem" ? 8 : 6}
+            maxLength={TEXT_MAX[k]}
+            value={v[k]}
+            onChange={(e) => setV({ ...v, [k]: e.target.value })}
+            placeholder={example}
+            className="input text-sm"
+          />
+          {k === "copyItem" && v[k] !== DEFAULT_COPY_ITEM && (
+            <button type="button" className="mt-1 text-xs text-brand-700" onClick={() => setV({ ...v, copyItem: DEFAULT_COPY_ITEM })}>
+              ↺ คืนค่าเริ่มต้น
+            </button>
+          )}
+        </div>
+      ))}
+
+      <div className="flex flex-wrap gap-1.5">
+          {COPY_FIELDS.filter(([, , itemOnly]) => !itemOnly || part === "copyItem").map(([tag, desc]) => (
+            <button
+              key={tag}
+              type="button"
+              title={desc}
+              onClick={() => insert(tag)}
+              className="min-h-8 rounded-lg border border-brand-200 bg-brand-50 px-2.5 text-xs font-medium text-brand-700 active:scale-95"
+            >
+              + {tag}
+            </button>
+          ))}
+      </div>
+
+      <div>
+        <p className="mb-1.5 text-xs font-medium text-slate-500">ตัวอย่าง</p>
+        <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border bg-slate-50 p-3 font-sans text-sm text-slate-700">{preview}</pre>
+      </div>
+    </section>
   );
 }

@@ -10,7 +10,7 @@ import { formatBaht } from "~/lib/money";
 import { cancelPendingOrder, getDelivery, submitSlip } from "~/lib/orders.server";
 import { promptPayPayload } from "~/lib/promptpay";
 import { rateLimit } from "~/lib/rate-limit.server";
-import { getSettings } from "~/lib/settings.server";
+import { copyTemplate, getSettings } from "~/lib/settings.server";
 import { Alert, CopyButton, Countdown, StatusBadge, TicketStatusBadge, formatDate } from "~/components/ui";
 import { TICKET_RESOLUTION, isClosed } from "~/lib/tickets";
 import { latestTicketsForOrder } from "~/lib/tickets.server";
@@ -18,7 +18,7 @@ import { Steps } from "./checkout";
 import { Icon } from "~/components/icons";
 import { Ornament, XMAS } from "~/components/xmas";
 import { CredentialList } from "~/components/credential";
-import { credentialText } from "~/lib/credential-text";
+import { credentialText, type CopyContext, type CopyTemplate } from "~/lib/credential-text";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   // ต้องเป็นเจ้าของที่ login อยู่เท่านั้น (ลิงก์หลุดไปถึงคนอื่นก็ดูรหัสไม่ได้)
@@ -54,6 +54,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       ...base,
       token: order.token,
       delivery: delivery.map((d) => ({ ...d, ticket: tickets?.get(d.id) ?? null })),
+      copy: {
+        template: copyTemplate(s),
+        ctx: { customerName: customer.name, orderCode: order.code, shopName: s.shopName, contactLine: s.contactLine },
+      },
       payment: null,
       lastError: null,
     };
@@ -165,7 +169,7 @@ function OrderView({ loaderData, actionData }: { loaderData: OrderData; actionDa
         <StatusBadge status={order.status} />
       </div>
 
-      {order.status === "paid" && delivery && <Delivery delivery={delivery} reportable={isOwner} token={loaderData.token ?? ""} />}
+      {order.status === "paid" && delivery && <Delivery delivery={delivery} reportable={isOwner} token={loaderData.token ?? ""} copy={"copy" in loaderData ? loaderData.copy : undefined} />}
       {order.status === "pending" && payment && (
         <Payment order={order} payment={payment} error={actionData?.status === "failed" ? actionData.message : lastError} />
       )}
@@ -313,8 +317,18 @@ function SlipForm({ error, again = false }: { error: string | null; again?: bool
 
 type DeliveryItem = NonNullable<LoaderData["delivery"]>[number];
 
-function Delivery({ delivery, reportable, token }: { delivery: NonNullable<LoaderData["delivery"]>; reportable: boolean; token: string }) {
-  const all = credentialText(delivery);
+function Delivery({
+  delivery,
+  reportable,
+  token,
+  copy,
+}: {
+  delivery: NonNullable<LoaderData["delivery"]>;
+  reportable: boolean;
+  token: string;
+  copy?: { template: CopyTemplate; ctx: CopyContext };
+}) {
+  const all = credentialText(delivery, copy?.template, copy?.ctx);
 
   // จัดกลุ่มตามหมวด (ลำดับเลข # นับต่อเนื่องทั้งออเดอร์ ให้ตรงกับไฟล์ที่คัดลอก)
   const groups: { category: string; items: { d: DeliveryItem; no: number }[] }[] = [];
@@ -345,7 +359,7 @@ function Delivery({ delivery, reportable, token }: { delivery: NonNullable<Loade
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             <a href={`/order/${token}/export`} download className="btn-primary min-h-11 text-sm">
-              <Icon name="download" className="h-4 w-4" /> ดาวน์โหลด Excel (แยกชีตตามหมวด)
+              <Icon name="download" className="h-4 w-4" /> ดาวน์โหลด Excel
             </a>
             <CopyButton value={all} label="คัดลอกทั้งหมด" className="min-h-11 text-sm" />
           </div>

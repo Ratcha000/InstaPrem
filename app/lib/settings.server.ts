@@ -1,4 +1,5 @@
 import { getDb, schema } from "~/db/client.server";
+import { DEFAULT_COPY_ITEM, type CopyTemplate } from "./credential-text";
 
 export type ShopSettings = {
   shopName: string;
@@ -14,6 +15,10 @@ export type ShopSettings = {
   lowStockThreshold: number;
   termsText: string;
   contactLine: string;
+  /** ข้อความตอนลูกค้ากด "คัดลอกทั้งหมด": หัว / แต่ละชิ้น (ซ้ำทุกชิ้น) / ท้าย */
+  copyHeader: string;
+  copyItem: string;
+  copyFooter: string;
 };
 
 export const DEFAULT_SETTINGS: ShopSettings = {
@@ -29,6 +34,9 @@ export const DEFAULT_SETTINGS: ShopSettings = {
   termsText:
     "1. สินค้าเป็นบัญชีดิจิทัล ส่งมอบทันทีหลังชำระเงินสำเร็จ\n2. ห้ามเปลี่ยนรหัสผ่าน อีเมล หรือข้อมูลบัญชี\n3. ใช้งานได้ตามจำนวนจอที่ระบุเท่านั้น\n4. หากใช้งานไม่ได้ แจ้งร้านภายในระยะเวลารับประกันพร้อมเลขคำสั่งซื้อ\n5. ไม่รับคืนเงินหลังส่งมอบรหัสแล้ว ยกเว้นกรณีร้านไม่สามารถแก้ไขปัญหาได้",
   contactLine: "",
+  copyHeader: "",
+  copyItem: DEFAULT_COPY_ITEM,
+  copyFooter: "",
 };
 
 export async function getSettings(): Promise<ShopSettings> {
@@ -54,4 +62,8 @@ export async function saveSettings(values: Partial<ShopSettings>) {
         .onConflictDoUpdate({ target: schema.settings.key, set: { value: String(value ?? "") } }),
     ) as [any, ...any[]],
   );
+}
+
+export function copyTemplate(s: ShopSettings): CopyTemplate {
+  return { header: s.copyHeader, item: s.copyItem, footer: s.copyFooter };
 }
