@@ -14,7 +14,10 @@
 	"upload_source_maps": true,
 	"triggers": { "crons": ["*/5 * * * *"] },
 	"vars": {
+		// control = ตรวจผ่าน Worker กลาง (ต้องตั้ง CONTROL_URL + secret SHOP_API_KEY) | thunder | easyslip | mock
 		"SLIP_PROVIDER": "thunder",
+		// URL ของ Worker กลาง เช่น https://control.example.com (ว่าง = ไม่เชื่อมต่อ)
+		"CONTROL_URL": "",
 		"TURNSTILE_SITE_KEY": "REPLACE_WITH_TURNSTILE_SITE_KEY"
 	},
 	"d1_databases": [
@@ -34,6 +37,7 @@
 			"triggers": { "crons": ["*/5 * * * *"] },
 			"vars": {
 				"SLIP_PROVIDER": "mock",
+				"CONTROL_URL": "",
 				"TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
 			},
 			"d1_databases": [

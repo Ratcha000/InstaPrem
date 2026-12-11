@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import type { ShopSettings } from "./settings.server";
 import { maskedAccountMatches, nameMatches } from "./slip-match";
+import { verifyViaControl } from "./control.server";
+import { callEasySlip, callThunder, type Party, type ProviderResult, type RawSlip } from "../../shared/slip-providers";
 
 export type SlipCheck =
   /** ผ่านทุกเงื่อนไข → ส่งมอบสินค้าทันที */
@@ -10,131 +12,39 @@ export type SlipCheck =
   /** ตรวจอัตโนมัติไม่ได้ (API ล่ม/โควตาหมด/ข้อมูลไม่พอ) → ส่งให้ admin ตรวจเอง */
   | { result: "error"; reason: string; transRef?: string; amount?: number; raw: string };
 
-type Party = {
-  bank?: { id?: string; name?: string; short?: string };
-  account?: {
-    name?: { th?: string; en?: string };
-    bank?: { type?: string; account?: string };
-    proxy?: { type?: string; account?: string };
-  };
-};
-type EasySlipResponse = {
-  status: number;
-  message?: string;
-  data?: {
-    transRef: string;
-    date: string;
-    amount: { amount: number };
-    receiver?: Party;
-    sender?: Party;
-  };
-};
-
-const ERROR_TEXT: Record<string, string> = {
-  invalid_image: "ไฟล์ไม่ใช่รูปภาพสลิปที่ถูกต้อง",
-  image_size_too_large: "ไฟล์ใหญ่เกินไป (สูงสุด 4MB)",
-  qrcode_not_found: "ไม่พบ QR code บนสลิป กรุณาอัปโหลดสลิปที่เห็น QR ชัดเจน",
-  slip_not_found: "ไม่พบข้อมูลสลิปนี้ในระบบธนาคาร",
-  duplicate_slip: "สลิปนี้ถูกใช้ไปแล้ว",
-  slip_expired: "สลิปหมดอายุ",
-};
-
 type Expected = { amount: number; createdAt: number; settings: ShopSettings };
-type RawSlip = { transRef: string; date: string; amount: { amount: number }; receiver?: Party };
 
 export async function verifySlip(file: File, expected: Expected): Promise<SlipCheck> {
   switch (env.SLIP_PROVIDER) {
     case "mock":
       // โหมดทดสอบ: ถือว่าสลิปถูกต้องเสมอ (ห้ามใช้ใน production)
       return { result: "passed", transRef: `MOCK-${crypto.randomUUID()}`, amount: expected.amount, raw: JSON.stringify({ mock: true }) };
+    case "control":
+      // ส่งให้ Worker กลางตรวจ (ร้านไม่ต้องถือ key ของผู้ให้บริการ — ดู control/)
+      return fromProvider(await verifyViaControl(file), expected);
     case "easyslip":
-      return verifyEasySlip(file, expected);
+      return fromProvider(await callEasySlip(file, env.EASYSLIP_API_KEY), expected);
     case "thunder":
     default:
-      return verifyThunder(file, expected);
+      return fromProvider(await callThunder(file, env.THUNDER_API_KEY), expected);
   }
 }
 
-/* ------------------------- Thunder Solution (v2) ------------------------- */
-
-type ThunderResponse = {
-  success: boolean;
-  message?: string;
-  error?: { code: string; message: string };
-  data?: { isDuplicate?: boolean; rawSlip?: RawSlip };
-};
-
-/** error ที่แน่ใจว่าสลิป/รูปผิด → ให้ลูกค้าอัปใหม่ (ที่เหลือส่งให้ admin ตรวจ) */
-const THUNDER_BAD: Record<string, string> = {
-  SLIP_NOT_FOUND: "ไม่พบข้อมูลสลิป หรือไม่พบ QR code บนรูป กรุณาอัปโหลดสลิปที่เห็น QR ชัดเจน",
-  INVALID_IMAGE_FORMAT: "ไฟล์ไม่ใช่รูปภาพที่ถูกต้อง",
-  IMAGE_SIZE_TOO_LARGE: "ไฟล์ใหญ่เกินไป (สูงสุด 4MB)",
-  VALIDATION_ERROR: "รูปสลิปไม่ถูกต้อง",
-};
-
-async function verifyThunder(file: File, expected: Expected): Promise<SlipCheck> {
-  if (!env.THUNDER_API_KEY) return { result: "error", reason: "ยังไม่ได้ตั้งค่า THUNDER_API_KEY", raw: "" };
-  let res: Response;
-  let body: ThunderResponse;
-  try {
-    const form = new FormData();
-    form.append("image", file);
-    form.append("checkDuplicate", "true");
-    res = await fetch("https://api.thunder.in.th/v2/verify/bank", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${env.THUNDER_API_KEY}` },
-      body: form,
-      signal: AbortSignal.timeout(15_000),
-    });
-    body = (await res.json()) as ThunderResponse;
-  } catch (e) {
-    return { result: "error", reason: `เชื่อมต่อระบบตรวจสลิปไม่ได้: ${String(e)}`, raw: "" };
+/** แปลงผลจากผู้ให้บริการ → ผลของร้าน (ตรวจยอด เวลา และบัญชีผู้รับ) */
+function fromProvider(r: ProviderResult, expected: Expected): SlipCheck {
+  switch (r.kind) {
+    case "mock":
+      return { result: "passed", transRef: `MOCK-${crypto.randomUUID()}`, amount: expected.amount, raw: r.raw };
+    case "bad":
+      return { result: "failed", reason: r.reason, raw: r.raw };
+    case "error":
+      return { result: "error", reason: r.reason, raw: r.raw };
+    case "slip":
+      if (r.duplicate) {
+        return { result: "failed", reason: "สลิปนี้ถูกใช้ไปแล้ว", transRef: r.slip.transRef, amount: Math.round(r.slip.amount.amount * 100), raw: r.raw };
+      }
+      return checkSlip(r.slip, expected, r.raw);
   }
-  const raw = JSON.stringify(body).slice(0, 4000);
-
-  if (!body.success || !body.data?.rawSlip) {
-    const code = body.error?.code ?? `HTTP_${res.status}`;
-    if (THUNDER_BAD[code]) return { result: "failed", reason: THUNDER_BAD[code], raw };
-    // SLIP_PENDING (สลิปกรุงเทพ < 5 นาที), QUOTA_EXCEEDED, INVALID_API_KEY, 5xx → ให้คนตรวจ
-    return { result: "error", reason: `ตรวจอัตโนมัติไม่สำเร็จ (${code})`, raw };
-  }
-  const slip = body.data.rawSlip;
-  // Thunder แจ้งสลิปซ้ำเป็น success + isDuplicate (ไม่ใช่ error)
-  if (body.data.isDuplicate) {
-    return { result: "failed", reason: "สลิปนี้ถูกใช้ไปแล้ว", transRef: slip.transRef, amount: Math.round(slip.amount.amount * 100), raw };
-  }
-  return checkSlip(slip, expected, raw);
-}
-
-/* ------------------------------ EasySlip (v1) ----------------------------- */
-
-async function verifyEasySlip(file: File, expected: Expected): Promise<SlipCheck> {
-  if (!env.EASYSLIP_API_KEY) return { result: "error", reason: "ยังไม่ได้ตั้งค่า EASYSLIP_API_KEY", raw: "" };
-  let res: Response;
-  let body: EasySlipResponse;
-  try {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("checkDuplicate", "true");
-    res = await fetch("https://api.easyslip.com/v1/verify", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${env.EASYSLIP_API_KEY}` },
-      body: form,
-      signal: AbortSignal.timeout(15_000),
-    });
-    body = (await res.json()) as EasySlipResponse;
-  } catch (e) {
-    return { result: "error", reason: `เชื่อมต่อระบบตรวจสลิปไม่ได้: ${String(e)}`, raw: "" };
-  }
-  const raw = JSON.stringify(body).slice(0, 4000);
-
-  if (body.status !== 200 || !body.data) {
-    const code = body.message ?? `http_${res.status}`;
-    const definitelyBad = ["invalid_image", "image_size_too_large", "qrcode_not_found", "duplicate_slip", "slip_expired"];
-    if (definitelyBad.includes(code)) return { result: "failed", reason: ERROR_TEXT[code] ?? code, raw };
-    return { result: "error", reason: `ตรวจอัตโนมัติไม่สำเร็จ (${code})`, raw };
-  }
-  return checkSlip(body.data, expected, raw);
 }
 
 /* ------------------- เงื่อนไขของร้าน (ใช้ร่วมทุกผู้ให้บริการ) ------------------- */

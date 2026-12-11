@@ -7,6 +7,7 @@ import { can } from "~/lib/permissions";
 import { monthLabel } from "~/lib/dates";
 import { currentMonth, dailySales, monthRange, monthlySales, salesMonths, salesSummary, topCustomers, topProducts } from "~/lib/reports.server";
 import { getSettings } from "~/lib/settings.server";
+import { getShopStatus, getStorageUsage } from "~/lib/control.server";
 import { sellableWhere, unsellableSummary } from "~/lib/orders.server";
 import { BarChart } from "~/components/bar-chart";
 import { Icon } from "~/components/icons";
@@ -48,6 +49,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       : null,
     can(admin, "products:view") ? unsellableSummary() : null,
   ]);
+  const plan = can(admin, "settings:view") ? await planUsage() : null;
 
   return {
     counts,
@@ -56,8 +58,45 @@ export async function loader({ request }: Route.LoaderArgs) {
     finance: financeData,
     range,
     month,
+    plan,
     needsSetup: can(admin, "settings:edit") && !settings.promptpayId && !settings.bankAccountNumber,
   };
+}
+
+/** การใช้งานแพ็กเกจจาก Worker กลาง (null = ร้านนี้ไม่ได้เชื่อมต่อระบบกลาง) */
+async function planUsage() {
+  const status = await getShopStatus();
+  if (!status) return null;
+  const local = await getStorageUsage(); // ยอดในร้านสดกว่ายอดที่รายงานไปทุก 5 นาที
+  return {
+    plan: status.plan,
+    status: status.status,
+    expiresAt: status.expiresAt,
+    slipUsed: status.slip.used,
+    slipLimit: status.slip.limit,
+    storageUsed: local.bytes,
+    storageLimit: status.storage.limitBytes,
+  };
+}
+
+function Meter({ label, used, limit, format }: { label: string; used: number; limit: number; format: (n: number) => string }) {
+  const pct = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
+  const tone = pct >= 90 ? "bg-red-500" : pct >= 75 ? "bg-amber-500" : "bg-brand-500";
+  return (
+    <div>
+      <div className="flex justify-between text-sm">
+        <span className="text-slate-600">{label}</span>
+        <span className="tabular-nums font-medium">
+          {format(used)} / {limit > 0 ? format(limit) : "ไม่จำกัด"}
+        </span>
+      </div>
+      {limit > 0 && (
+        <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
+          <div className={`h-full rounded-full ${tone}`} style={{ width: `${pct}%` }} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 function Stat({ label, value, sub, to }: { label: string; value: string; sub?: string; to?: string }) {
@@ -72,7 +111,7 @@ function Stat({ label, value, sub, to }: { label: string; value: string; sub?: s
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-  const { counts, lowStock, unsellable, finance, range, month, needsSetup } = loaderData;
+  const { counts, lowStock, unsellable, finance, range, month, needsSetup, plan } = loaderData;
   const [sp] = useSearchParams();
   const submit = useSubmit();
   const withParam = (k: string, v: string) => {
@@ -89,6 +128,28 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
         <Link to="/admin/settings" className="block rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
           <Icon name="alert" className="mr-1 inline h-4 w-4 align-[-3px]" />ยังไม่ได้ตั้งค่าช่องทางรับเงิน — แตะเพื่อตั้งค่าพร้อมเพย์/บัญชีธนาคาร
         </Link>
+      )}
+
+      {plan && (
+        <section className="card space-y-3 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-semibold">การใช้งานแพ็กเกจ <span className="text-sm font-normal text-slate-500">({plan.plan})</span></h2>
+            <span className={`text-xs ${plan.status === "suspended" || (plan.expiresAt && plan.expiresAt < Date.now()) ? "text-red-600" : "text-slate-500"}`}>
+              {plan.status === "suspended"
+                ? "ถูกระงับ — ติดต่อผู้ดูแลระบบ"
+                : plan.expiresAt
+                  ? `${plan.expiresAt < Date.now() ? "หมดอายุแล้วเมื่อ" : "หมดอายุ"} ${new Date(plan.expiresAt).toLocaleDateString("th-TH", { dateStyle: "medium" })}`
+                  : "ไม่มีวันหมดอายุ"}
+            </span>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <Meter label="เช็คสลิปเดือนนี้" used={plan.slipUsed} limit={plan.slipLimit} format={(n) => `${n.toLocaleString()} ครั้ง`} />
+            <Meter label="พื้นที่เก็บรูป" used={plan.storageUsed} limit={plan.storageLimit} format={(n) => `${(n / 1024 / 1024).toFixed(1)} MB`} />
+          </div>
+          {plan.slipLimit > 0 && plan.slipUsed >= plan.slipLimit && (
+            <p className="text-sm text-red-600">โควตาเช็คสลิปหมดแล้ว สลิปใหม่จะเข้าคิว "รอตรวจสลิป" ให้ตรวจเอง — ติดต่อผู้ดูแลระบบเพื่อเติมโควตา</p>
+          )}
+        </section>
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

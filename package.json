@@ -5,7 +5,7 @@
   "scripts": {
     "build": "react-router build",
     "dev": "react-router dev",
-    "typecheck": "wrangler types && react-router typegen && tsc -b",
+    "typecheck": "wrangler types && wrangler types -c control/wrangler.jsonc control/worker-configuration.d.ts && react-router typegen && tsc -b",
     "deploy": "npm run build && wrangler deploy",
     "preview": "npm run build && vite preview",
     "cf-typegen": "wrangler types",
@@ -15,7 +15,11 @@
     "db:migrate:preview": "wrangler d1 migrations apply DB --remote --env preview",
     "db:migrate:prod": "wrangler d1 migrations apply DB --remote",
     "deploy:preview": "npm run build && wrangler deploy --env preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "control:dev": "wrangler dev -c control/wrangler.jsonc",
+    "control:deploy": "wrangler deploy -c control/wrangler.jsonc",
+    "control:migrate:local": "wrangler d1 migrations apply CONTROL_DB --local -c control/wrangler.jsonc",
+    "control:migrate:prod": "wrangler d1 migrations apply CONTROL_DB --remote -c control/wrangler.jsonc"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

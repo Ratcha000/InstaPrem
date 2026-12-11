@@ -38,7 +38,7 @@ async function nextSort() {
 
 async function uploadLogo(form: FormData) {
   const file = form.get("logo");
-  if (file instanceof File && file.size) return putImage("categories", file, 1024 * 1024);
+  if (file instanceof File && file.size) return putImage("categories", file, 1024 * 1024, { enforceQuota: true });
   return undefined;
 }
 
@@ -106,7 +106,7 @@ export async function action({ request }: Route.ActionArgs) {
   } catch (e) {
     if (uploaded) await deleteObject(uploaded).catch(() => {});
     if (isUniqueError(e)) return data({ error: "ชื่อลิงก์ (slug) ซ้ำกับหมวดอื่น" }, { status: 400 });
-    if (e instanceof Error && /รองรับ|ใหญ่เกิน/.test(e.message)) return data({ error: e.message }, { status: 400 });
+    if (e instanceof Error && /รองรับ|ใหญ่เกิน|พื้นที่เก็บรูป/.test(e.message)) return data({ error: e.message }, { status: 400 });
     throw e;
   }
   return data({ error: "คำสั่งไม่ถูกต้อง" }, { status: 400 });

@@ -3,7 +3,11 @@ SESSION_SECRET=เปลี่ยนเป็นค่าสุ่มยาว�
 # 32 ไบต์ base64: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ENCRYPTION_KEY=
 # mock = ทุกสลิปผ่าน (ใช้ทดสอบ) | thunder = ตรวจจริงด้วย Thunder | easyslip = ตรวจจริงด้วย EasySlip
+# control = ตรวจผ่าน Worker กลาง (ต้องตั้ง CONTROL_URL + SHOP_API_KEY — ร้านไม่ต้องมี key ของ Thunder/EasySlip)
 SLIP_PROVIDER=mock
+# Worker กลาง (ไม่บังคับ) — รันในเครื่องด้วย npm run control:dev แล้วใส่ http://localhost:8787
+CONTROL_URL=
+SHOP_API_KEY=
 # API key จาก developer.thunder.in.th
 THUNDER_API_KEY=
 EASYSLIP_API_KEY=

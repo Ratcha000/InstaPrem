@@ -1,0 +1,33 @@
+/**
+ * Worker กลาง (control) — deploy ลงบัญชี Cloudflare ของผู้ดูแลระบบเท่านั้น
+ *   npm run control:dev      รันในเครื่อง (ใช้ control/.dev.vars)
+ *   npm run control:deploy   deploy
+ * secret (ตั้งด้วย `npx wrangler secret put <NAME> -c control/wrangler.jsonc`):
+ *   THUNDER_API_KEY, EASYSLIP_API_KEY   key ของผู้ให้บริการตรวจสลิป
+ *   ADMIN_PASSWORD                      รหัสผ่านเข้าแดชบอร์ด /admin
+ *   SESSION_SECRET                      ค่าสุ่มยาวๆ สำหรับเซ็น cookie
+ *   ADMIN_API_TOKEN                     ใช้กับ scripts/new-shop.mjs เพื่อลงทะเบียนร้าน
+ */
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "shop-control",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"main": "./src/index.ts",
+	"observability": { "enabled": true },
+	"vars": {
+		// thunder | easyslip | mock (mock = ทุกสลิปผ่าน ใช้ทดสอบเท่านั้น)
+		"SLIP_PROVIDER": "thunder"
+	},
+	"d1_databases": [
+		{
+			"binding": "CONTROL_DB",
+			"database_name": "shop-control",
+			// สร้างด้วย: npx wrangler d1 create shop-control  แล้วนำ id มาใส่
+			"database_id": "REPLACE_WITH_CONTROL_D1_ID",
+			"migrations_dir": "migrations"
+		}
+	]
+	// ตั้งโดเมน เช่น control.<โดเมนของคุณ>:
+	// "routes": [{ "pattern": "control.example.com", "custom_domain": true }]
+}

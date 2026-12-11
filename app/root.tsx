@@ -9,6 +9,8 @@ import {
 
 import type { Route } from "./+types/root";
 import "./app.css";
+// สี/ฟอนต์เฉพาะร้าน (shops/<SHOP>/theme.css) — ว่างถ้า build แบบปกติ
+import "virtual:shop-theme";
 
 export const links: Route.LinksFunction = () => [
   { rel: "preconnect", href: "https://fonts.googleapis.com" },

@@ -8,5 +8,5 @@ export default defineConfig({
       "cloudflare:workers": new URL("./test/cloudflare-workers-stub.ts", import.meta.url).pathname,
     },
   },
-  test: { include: ["app/**/*.test.ts"] },
+  test: { include: ["app/**/*.test.ts", "control/**/*.test.ts", "shared/**/*.test.ts"] },
 });

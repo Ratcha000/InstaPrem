@@ -1,0 +1,7 @@
+# คัดลอกเป็น control/.dev.vars สำหรับรัน npm run control:dev (ห้าม commit)
+SLIP_PROVIDER=mock
+THUNDER_API_KEY=
+EASYSLIP_API_KEY=
+ADMIN_PASSWORD=เปลี่ยนเป็นรหัสผ่านยาวๆ
+SESSION_SECRET=เปลี่ยนเป็นค่าสุ่มยาวๆ
+ADMIN_API_TOKEN=เปลี่ยนเป็นค่าสุ่มยาวๆ

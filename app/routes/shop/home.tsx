@@ -9,6 +9,8 @@ import { brandFor } from "~/lib/brands";
 import { HangingLights, Ornament, XMAS } from "~/components/xmas";
 import { XmasHero } from "~/components/xmas-hero";
 import type { loader as layoutLoader } from "./layout";
+// หน้าแรกเฉพาะร้าน (shops/<SHOP>/home.tsx) — null = ใช้หน้าแรกปกติด้านล่าง
+import ShopHome from "virtual:shop-home";
 
 export async function loader() {
   const [sections, counts] = await Promise.all([homeSections(), productCountByCategory()]);
@@ -165,7 +167,13 @@ const STEPS: [IconName, string, string][] = [
   ["sparkle", "รับรหัสทันที", "ระบบตรวจสลิปอัตโนมัติ แสดงอีเมล รหัสผ่าน และวันหมดอายุ"],
 ];
 
-export default function Home({ loaderData }: Route.ComponentProps) {
+export default function Home(props: Route.ComponentProps) {
+  return ShopHome ? <ShopHome {...props} /> : <DefaultHome {...props} />;
+}
+
+export type HomeProps = Route.ComponentProps;
+
+function DefaultHome({ loaderData }: Route.ComponentProps) {
   const shop = useRouteLoaderData<typeof layoutLoader>("routes/shop/layout");
   const { featured, bestSellers, counts } = loaderData;
   const categories = shop?.categories ?? [];

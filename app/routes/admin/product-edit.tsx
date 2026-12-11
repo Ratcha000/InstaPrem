@@ -100,7 +100,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   let image: string | undefined;
   if (file instanceof File && file.size) {
     try {
-      image = await putImage("products", file, 3 * 1024 * 1024);
+      image = await putImage("products", file, 3 * 1024 * 1024, { enforceQuota: true });
     } catch (e) {
       return data({ error: (e as Error).message }, { status: 400 });
     }

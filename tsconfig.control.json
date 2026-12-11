@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["control/src/**/*", "shared/**/*", "control/worker-configuration.d.ts"],
+  "exclude": ["control/src/**/*.test.ts", "control/src/test-d1.ts"],
+  "compilerOptions": {
+    "composite": true,
+    "strict": true,
+    "lib": ["ES2022"],
+    "types": [],
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler"
+  }
+}

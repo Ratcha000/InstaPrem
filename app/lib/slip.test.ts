@@ -91,3 +91,48 @@ describe("Thunder v2", () => {
     expect(await verifySlip(file, expected)).toMatchObject({ result: "error", reason: "ยังไม่ได้ตั้งค่า THUNDER_API_KEY" });
   });
 });
+
+/** secret ของร้านไม่อยู่ใน type Env ที่ generate จาก wrangler.jsonc */
+const cenv = env as unknown as Record<string, string | undefined>;
+
+describe("SLIP_PROVIDER=control (ตรวจผ่าน Worker กลาง)", () => {
+  beforeEach(() => {
+    cenv.SLIP_PROVIDER = "control";
+    cenv.CONTROL_URL = "https://control.test";
+    cenv.SHOP_API_KEY = "shp_shop-a_xxx";
+  });
+  afterEach(() => {
+    delete cenv.CONTROL_URL;
+    delete cenv.SHOP_API_KEY;
+  });
+
+  it("ส่งรูปไป /api/slip/verify พร้อม key ของร้าน แล้วตรวจเงื่อนไขร้านต่อ", async () => {
+    mockFetch(200, { ok: true, result: { kind: "slip", slip: thunderOk().data.rawSlip, duplicate: false, raw: "{}" }, usage: { used: 1, limit: 10 } });
+    const r = await verifySlip(file, expected);
+    expect(r.result).toBe("passed");
+    expect(lastRequest?.url).toBe("https://control.test/api/slip/verify");
+    expect((lastRequest?.init.headers as Record<string, string>).Authorization).toBe("Bearer shp_shop-a_xxx");
+  });
+
+  it("ยอดไม่ตรง → failed (เงื่อนไขร้านยังตรวจที่ร้าน)", async () => {
+    mockFetch(200, { ok: true, result: { kind: "slip", slip: { ...thunderOk().data.rawSlip, amount: { amount: 50 } }, duplicate: false, raw: "{}" }, usage: { used: 1, limit: 10 } });
+    expect((await verifySlip(file, expected)).result).toBe("failed");
+  });
+
+  it("โควตาหมด (402) → error ให้แอดมินตรวจเอง", async () => {
+    mockFetch(402, { ok: false, error: "quota_exceeded", message: "x" });
+    const r = await verifySlip(file, expected);
+    expect(r.result).toBe("error");
+    expect(r.result === "error" && r.reason).toContain("โควตา");
+  });
+
+  it("ระบบกลางล่ม → error (ไม่ throw)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
+    expect((await verifySlip(file, expected)).result).toBe("error");
+  });
+
+  it("ยังไม่ตั้ง SHOP_API_KEY → error", async () => {
+    delete cenv.SHOP_API_KEY;
+    expect((await verifySlip(file, expected)).result).toBe("error");
+  });
+});
