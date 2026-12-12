@@ -15,10 +15,12 @@ jobs:
     outputs:
       shops: ${{ steps.shops.outputs.list }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      # wrangler types อ่านชื่อ secret จาก .dev.vars — บน CI ไม่มี ใช้ไฟล์ตัวอย่างแทน (ไม่มีค่าลับ)
+      - run: cp .dev.vars.example .dev.vars && cp control/.dev.vars.example control/.dev.vars
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
@@ -56,9 +58,9 @@ jobs:
             echo "skip=1" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.cfg.outputs.skip != '1'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - if: steps.cfg.outputs.skip != '1'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - if: steps.cfg.outputs.skip != '1'
         run: npm ci
@@ -82,8 +84,8 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CF_TOKEN_SHOPS }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_SHOPS }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - name: Skip if not configured
@@ -115,8 +117,8 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets[matrix.shop.token] || secrets.CF_TOKEN_SHOPS }}
       SHOP: ${{ matrix.shop.id }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - name: Check token
         run: |
