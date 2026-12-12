@@ -1,0 +1,41 @@
+// ร้าน ร้านทดสอบ — สร้างโดย scripts/new-shop.mjs
+// deploy: SHOP=shop-test npm run build && npx wrangler deploy  (CI ทำให้อัตโนมัติ ดู shops/README.md)
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	"name": "shop-test",
+	"account_id": "087b0da36979a1a65d3b4052d35738d7",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"main": "../../workers/app.ts",
+	"observability": {
+		"enabled": true
+	},
+	"upload_source_maps": true,
+	"triggers": {
+		"crons": [
+			"*/5 * * * *"
+		]
+	},
+	"vars": {
+		"SLIP_PROVIDER": "control",
+		"CONTROL_URL": "https://shop-control.pump-tech.workers.dev",
+		"TURNSTILE_SITE_KEY": ""
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "shop-test",
+			"database_id": "f3da356c-27d3-4bfa-a8ee-8095d4f7d72c",
+			"migrations_dir": "../../migrations"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "BUCKET",
+			"bucket_name": "shop-test"
+		}
+	],
+	"workers_dev": true
+}
