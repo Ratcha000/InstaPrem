@@ -7,6 +7,8 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "premium-shop",
+	// ล็อกร้านหลักไว้กับบัญชี Cloudflare เดิม — กันเผลอ deploy ไปบัญชีระบบหลายร้านตอน wrangler ล็อกอินบัญชีนั้นอยู่
+	"account_id": "061fec4c9b1b4a329c25d683c775b736",
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"main": "./workers/app.ts",

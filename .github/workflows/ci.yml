@@ -36,7 +36,7 @@ jobs:
             echo "::group::build $id"; SHOP=$id npm run build; echo "::endgroup::"
           done
 
-  # ร้านหลัก (wrangler.jsonc เดิม) — dev → preview, main → production
+  # ร้านหลักเดิม (wrangler.jsonc — บัญชี Cloudflare เดิม) — dev → preview, main → production
   deploy:
     needs: check
     if: github.event_name == 'push'
@@ -58,15 +58,16 @@ jobs:
           npm run build
           npx wrangler deploy $WR_ENV
 
-  # Worker กลาง (บัญชีของผู้ดูแลระบบ) — เฉพาะ main
+  # Worker กลาง — อยู่บัญชี Cloudflare "ระบบหลายร้าน" (คนละบัญชีกับร้านหลักด้านบน) — เฉพาะ main
+  # secret: CF_TOKEN_SHOPS (API token) + CF_ACCOUNT_SHOPS (Account ID) ของบัญชีนั้น
   deploy-control:
     needs: check
     if: github.event_name == 'push' && github.ref_name == 'main'
     runs-on: ubuntu-latest
     environment: production
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_TOKEN_SHOPS }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_SHOPS }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,13 +78,16 @@ jobs:
         run: |
           if grep -q REPLACE_WITH_CONTROL_D1_ID control/wrangler.jsonc; then
             echo "ยังไม่ได้ใส่ database_id ใน control/wrangler.jsonc — ข้าม"; echo "skip=1" >> "$GITHUB_OUTPUT"
+          elif [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::ไม่พบ secret CF_TOKEN_SHOPS / CF_ACCOUNT_SHOPS — เพิ่มใน Settings → Secrets → Actions"; exit 1
           fi
       - if: steps.cfg.outputs.skip != '1'
         run: |
           npm run control:migrate:prod
           npm run control:deploy
 
-  # ร้านลูกค้า (shops/<id>/) — แต่ละร้านใช้ token ของบัญชีตัวเอง: secret CF_TOKEN_<ID>
+  # ร้านลูกค้า (shops/<id>/) — token: CF_TOKEN_<ID> ถ้ามี (ร้านที่อยู่บัญชีลูกค้า) ไม่งั้นใช้ CF_TOKEN_SHOPS
+  # (account_id ของแต่ละร้านอยู่ใน shops/<id>/wrangler.jsonc)
   deploy-shops:
     needs: [check, deploy-control]
     if: github.event_name == 'push' && github.ref_name == 'main' && needs.check.outputs.shops != '[]'
@@ -95,7 +99,7 @@ jobs:
         shop: ${{ fromJson(needs.check.outputs.shops) }}
     name: deploy ${{ matrix.shop.id }}
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets[matrix.shop.token] }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets[matrix.shop.token] || secrets.CF_TOKEN_SHOPS }}
       SHOP: ${{ matrix.shop.id }}
     steps:
       - uses: actions/checkout@v4
@@ -104,7 +108,7 @@ jobs:
       - name: Check token
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::ไม่พบ secret ${{ matrix.shop.token }} — เพิ่มใน Settings → Secrets → Actions"; exit 1
+            echo "::error::ไม่พบ secret CF_TOKEN_SHOPS (หรือ ${{ matrix.shop.token }}) — เพิ่มใน Settings → Secrets → Actions"; exit 1
           fi
       - run: npm ci
       - name: Apply D1 migrations

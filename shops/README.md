@@ -21,7 +21,11 @@ shops/
 
 ## ก่อนเริ่ม (ครั้งเดียว): deploy Worker กลาง
 
-1. `npx wrangler d1 create shop-control` แล้วใส่ id ใน `control/wrangler.jsonc` (และตั้งโดเมน `routes` ถ้าต้องการ)
+ตัวกลางและร้านลูกค้าอยู่ใน **บัญชี Cloudflare สำหรับระบบหลายร้าน** (คนละบัญชีกับร้านหลักเดิม
+ซึ่ง `wrangler.jsonc` ล็อก `account_id` ไว้กับบัญชีเดิมแล้ว)
+
+0. ล็อกอิน wrangler ด้วยบัญชีระบบหลายร้าน: `npx wrangler logout && npx wrangler login` แล้วเช็คด้วย `npx wrangler whoami`
+1. `npx wrangler d1 create shop-control -c control/wrangler.jsonc` แล้วใส่ id ใน `control/wrangler.jsonc` (และตั้งโดเมน `routes` ถ้าต้องการ)
 2. ตั้ง secret ของตัวกลาง:
    ```sh
    for s in THUNDER_API_KEY ADMIN_PASSWORD SESSION_SECRET ADMIN_API_TOKEN; do npx wrangler secret put $s -c control/wrangler.jsonc; done
@@ -29,6 +33,10 @@ shops/
 3. `npm run control:migrate:prod && npm run control:deploy`
 4. เปิด `https://<โดเมนตัวกลาง>/admin` แล้วล็อกอินด้วย ADMIN_PASSWORD
    - แนะนำ: เปิด Cloudflare Access ครอบ `/admin*` อีกชั้น (Zero Trust → Access → Applications)
+
+5. GitHub → Settings → Secrets and variables → Actions → เพิ่ม 2 ตัว (ครั้งเดียว ใช้กับตัวกลางและทุกร้านในบัญชีนี้):
+   - `CF_TOKEN_SHOPS` = API token ของบัญชีระบบหลายร้าน (สิทธิ์ดูใน [NEW-SHOP.md ข้อ 0.3](NEW-SHOP.md#03-สร้าง-api-token-ครั้งเดียว-ใช้ได้ทุกร้าน))
+   - `CF_ACCOUNT_SHOPS` = Account ID ของบัญชีนั้น
 
 หลังจากนี้ CI จะ deploy ตัวกลางให้เองทุกครั้งที่ push main
 
@@ -96,7 +104,8 @@ node scripts/new-shop.mjs --id ploy-shop --name "Ploy Shop" --account <account i
 
 - [ ] **เปิด `https://<โดเมนร้าน>/admin/setup` แล้วสร้างแอดมินคนแรกทันที**
   หน้านี้ให้ใครก็ได้สร้างแอดมินจนกว่าจะมีคนแรก — ถ้าปล่อยไว้ คนอื่นอาจสร้างก่อน
-- [ ] GitHub → Settings → Secrets → Actions → เพิ่ม `CF_TOKEN_PLOY_SHOP` (แบบ B = token ของคุณตัวเดียวกัน)
+- [ ] (เฉพาะแบบ A) GitHub → Settings → Secrets → Actions → เพิ่ม `CF_TOKEN_PLOY_SHOP` = token ของลูกค้า
+  — แบบ B ไม่ต้อง: CI ใช้ `CF_TOKEN_SHOPS`
 - [ ] ถ้าปรับหน้าตา: วางไฟล์ใน `shops/ploy-shop/` แล้วดูด้วย `npm run shop ploy-shop`
 - [ ] commit `shops/ploy-shop/` → push main (CI deploy ให้)
 - [ ] แดชบอร์ดตัวกลาง → ร้านนี้ → ตั้ง **วันหมดอายุ** ตามรอบที่ลูกค้าจ่าย
@@ -148,7 +157,8 @@ migrate → build + deploy → ตั้ง secret `SHOP_API_KEY`, `SESSION_SECR
 
 **3. ทำตามที่สคริปต์บอกตอนจบ**
 - commit โฟลเดอร์ `shops/shop-b/`
-- GitHub → Settings → Secrets and variables → Actions → เพิ่ม `CF_TOKEN_SHOP_B` = token ของร้าน
+- ร้านอยู่บัญชีระบบหลายร้าน (แบบ B): ไม่ต้องเพิ่ม secret — CI ใช้ `CF_TOKEN_SHOPS`
+- ร้านอยู่บัญชีลูกค้า (แบบ A): GitHub → Settings → Secrets and variables → Actions → เพิ่ม `CF_TOKEN_SHOP_B` = token ของลูกค้า
   (ชื่อ secret = `CF_TOKEN_` + รหัสร้านตัวใหญ่ โดยเปลี่ยน `-` เป็น `_`)
 - เปิด `https://shop-b.com/admin/setup` เพื่อสร้างแอดมินของร้าน
 

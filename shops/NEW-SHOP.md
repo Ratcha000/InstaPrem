@@ -65,7 +65,28 @@ Cloudflare dashboard → รูปโปรไฟล์ขวาบน → **My 
 - Zone Resources: เลือกโดเมนที่จะใช้กับร้าน (หรือ All zones)
 - กด Create → **คัดลอก token เก็บไว้ทันที** (ดูได้ครั้งเดียว)
 
-### 0.4 เครื่องของคุณพร้อม
+### 0.4 wrangler ในเครื่องล็อกอินบัญชีระบบหลายร้าน
+
+```sh
+npx wrangler whoami     # ต้องเป็นบัญชีระบบหลายร้าน
+# ถ้าไม่ใช่: ออกจากบัญชีเก่าใน dash.cloudflare.com (เบราว์เซอร์) ก่อน แล้ว
+npx wrangler logout && npx wrangler login
+```
+
+> ร้านหลักเดิมล็อก `account_id` ไว้ใน `wrangler.jsonc` แล้ว — ถ้าเผลอรัน `npm run deploy` ตอนล็อกอินบัญชีใหม่ wrangler จะ error แทนการ deploy ผิดบัญชี
+
+### 0.5 secret ใน GitHub (ครั้งเดียว)
+
+GitHub → repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**
+
+| Name | Secret |
+|---|---|
+| `CF_TOKEN_SHOPS` | API token จากข้อ 0.3 |
+| `CF_ACCOUNT_SHOPS` | Account ID ของบัญชีระบบหลายร้าน |
+
+CI ใช้ 2 ตัวนี้ deploy ตัวกลางและ **ทุกร้านในบัญชีนี้** — เปิดร้านใหม่ไม่ต้องเพิ่ม secret อีก
+
+### 0.6 เครื่องของคุณพร้อม
 
 ```sh
 cd project01
@@ -313,16 +334,14 @@ npm run shop:check ploy-shop
 
 ## ขั้นที่ 9: commit + ตั้ง secret ใน GitHub
 
-### 9.1 เพิ่ม secret ให้ CI deploy ร้านนี้ได้
+### 9.1 secret ใน GitHub
 
-GitHub → repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**
+**แบบ B (ร้านอยู่บัญชีระบบหลายร้าน): ไม่ต้องทำอะไร** — CI ใช้ `CF_TOKEN_SHOPS` จากข้อ 0.5
 
-- **Name:** `CF_TOKEN_` + รหัสร้านตัวพิมพ์ใหญ่ เปลี่ยน `-` เป็น `_`
-  - `ploy-shop` → `CF_TOKEN_PLOY_SHOP`
-  - `kk-premium` → `CF_TOKEN_KK_PREMIUM`
-- **Secret:** API token (แบบ B = token ของคุณตัวเดียวกับข้อ 0.3 · แบบ A = token ของลูกค้า)
-
-> ต้องเพิ่ม **ก่อน** push — ไม่งั้น CI ของร้านนี้จะแดง "ไม่พบ secret CF_TOKEN_..."
+> **แบบ A (ร้านอยู่บัญชีลูกค้า):** GitHub → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**
+> - **Name:** `CF_TOKEN_` + รหัสร้านตัวพิมพ์ใหญ่ เปลี่ยน `-` เป็น `_` (`ploy-shop` → `CF_TOKEN_PLOY_SHOP`)
+> - **Secret:** API token ของลูกค้า
+> - ต้องเพิ่ม **ก่อน** push — ไม่งั้น CI จะใช้ `CF_TOKEN_SHOPS` ซึ่งไม่มีสิทธิ์ในบัญชีลูกค้า แล้ว deploy ร้านนี้ไม่ผ่าน
 
 ### 9.2 commit
 
@@ -491,7 +510,8 @@ npx wrangler secret put ENCRYPTION_KEY -c shops/ploy-shop/wrangler.jsonc   # nod
 
 ### CI แดงที่ job "deploy ploy-shop"
 
-- `ไม่พบ secret CF_TOKEN_PLOY_SHOP` → ขั้นที่ 9.1
+- `ไม่พบ secret CF_TOKEN_SHOPS` → ข้อ 0.5
+- `Authentication error` ใน job ของร้านแบบ A → ยังไม่ได้เพิ่ม `CF_TOKEN_<ร้าน>` (ข้อ 9.1) หรือ token ของลูกค้าหมดอายุ/ถูกลบ
 - build พัง → รัน `npm run shop:check ploy-shop` ในเครื่องดู error
 - `ไม่รู้จักไฟล์ shops/ploy-shop/xxx.tsx` → ชื่อไฟล์หน้าตาผิด (ดูรายชื่อใน README) หรือย้ายไป `shops/ploy-shop/components/`
 
@@ -523,7 +543,7 @@ npx wrangler secret put ENCRYPTION_KEY -c shops/ploy-shop/wrangler.jsonc   # nod
    npx wrangler r2 bucket delete ploy-shop
    ```
 5. ลบโฟลเดอร์ `shops/ploy-shop/` → commit → push (CI จะไม่ deploy ร้านนี้อีก)
-6. GitHub → Secrets → ลบ `CF_TOKEN_PLOY_SHOP`
+6. (แบบ A) GitHub → Secrets → ลบ `CF_TOKEN_PLOY_SHOP`
 7. อัปเดตบันทึกข้อมูลร้าน (ขั้นที่ 12) ว่าปิดเมื่อไร
 
 > **แบบ A:** ลูกค้าเป็นเจ้าของบัญชี — ลบ `shops/<รหัส>/` + secret ฝั่งคุณ และระงับในตัวกลางก็พอ ส่วน Worker/ข้อมูลในบัญชีลูกค้าเป็นเรื่องของลูกค้า

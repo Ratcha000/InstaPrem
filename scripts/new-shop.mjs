@@ -146,7 +146,8 @@ console.log(`
 
 ขั้นต่อไป:
   1. commit โฟลเดอร์ shops/${a.id}/ — CI จะ deploy ร้านนี้ทุกครั้งที่ push main
-  2. GitHub → Settings → Secrets → Actions → เพิ่ม ${tokenSecret} = API token ของบัญชีร้านนี้
+  2. ร้านอยู่บัญชีระบบหลายร้าน: ไม่ต้องทำอะไร (CI ใช้ secret CF_TOKEN_SHOPS)
+     ร้านอยู่บัญชีของลูกค้า: GitHub → Settings → Secrets → Actions → เพิ่ม ${tokenSecret} = API token ของลูกค้า
   3. เปิด ${a.domain ? `https://${a.domain}` : "URL workers.dev ที่ wrangler แสดงด้านบน"}/admin/setup เพื่อสร้างบัญชีแอดมินร้าน
   4. (ไม่บังคับ) ตั้ง secret อื่นด้วย npx wrangler secret put <NAME> -c shops/${a.id}/wrangler.jsonc
      TURNSTILE_SECRET_KEY, GOOGLE_CLIENT_ID/SECRET, RESEND_API_KEY, TELEGRAM_BOT_TOKEN ... (ดู .dev.vars.example)

@@ -11,6 +11,8 @@
 {
 	"$schema": "../node_modules/wrangler/config-schema.json",
 	"name": "shop-control",
+	// บัญชี Cloudflare ระบบหลายร้าน (คนละบัญชีกับร้านหลักเดิม)
+	"account_id": "087b0da36979a1a65d3b4052d35738d7",
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"main": "./src/index.ts",
@@ -23,8 +25,8 @@
 		{
 			"binding": "CONTROL_DB",
 			"database_name": "shop-control",
-			// สร้างด้วย: npx wrangler d1 create shop-control  แล้วนำ id มาใส่
-			"database_id": "REPLACE_WITH_CONTROL_D1_ID",
+			// สร้างด้วย: npx wrangler d1 create shop-control -c control/wrangler.jsonc  แล้วนำ id มาใส่
+			"database_id": "fce94fd8-a3e2-4bfb-b88a-dff13f0015d0",
 			"migrations_dir": "migrations"
 		}
 	]
