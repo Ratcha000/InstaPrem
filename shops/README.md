@@ -258,10 +258,74 @@ npm run shop:check shop-b    # build ร้านเดียว
 > อย่า fork โค้ดแยกร้าน — ใส่ความต่างไว้ในโฟลเดอร์ร้านเท่านั้น จะได้อัปเดตทุกร้านพร้อมกันได้
 > ถ้าต้องการจุดปรับเพิ่ม: เพิ่มชื่อใน `app/lib/shop-ui-names.ts` แล้วครอบคอมโพเนนต์ด้วย `shopUI("<ชื่อ>", Component)` (ดู `app/lib/shop-ui.tsx`)
 
+## Branch, CI/CD และการ deploy
+
+### dev กับ main
+
+- **`main`** = โค้ดที่ใช้งานจริง push เมื่อไหร่ CI จะ deploy ตัวกลางและทุกร้านให้
+- **`dev`** = โค้ดที่กำลังทำ/ทดสอบ push แล้ว CI แค่ตรวจ **ไม่ deploy**
+
+```
+แก้โค้ดบน dev → ทดสอบในเครื่อง (npm run dev / npm run shop <id>)
+             → push dev (CI ตรวจ) → merge เข้า main → CI deploy ตัวกลาง + ทุกร้านพร้อมกัน
+```
+
+### CI ทำอะไรบ้าง (`.github/workflows/ci.yml`)
+
+| Job | push `dev` | push `main` | Pull Request |
+|---|---|---|---|
+| **check**: typecheck, test, build ทุกร้าน | ✅ | ✅ | ✅ |
+| **deploy**: ร้านหลักเดิม (บัญชีเดิม) | ข้าม ถ้าไม่มี secret | ข้าม ถ้าไม่มี secret | — |
+| **deploy-control**: ตัวกลาง | — | ✅ | — |
+| **deploy-shops**: ทุกร้านใน `shops/` (ยกเว้นที่ขึ้นต้นด้วย `_`) | — | ✅ | — |
+
+- **check ไม่ผ่าน = ไม่มีอะไรถูก deploy** จึงจับโค้ดพังได้ก่อนถึงร้านลูกค้า
+- **ร้านหลักเดิม:** deploy จากเครื่องด้วย `npm run deploy` และ repo ไม่มี secret
+  `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` CI จึงข้ามร้านนี้เสมอ ไม่ทำให้ร้านเดิมกระทบ
+- **secret ที่ CI ใช้กับระบบหลายร้าน:** `CF_TOKEN_SHOPS` + `CF_ACCOUNT_SHOPS`
+  ถ้าร้านไหนอยู่บัญชีลูกค้า ให้เพิ่ม `CF_TOKEN_<ID>` ของร้านนั้น
+- **ชื่อ secret บน CI:** typecheck ต้องรู้ชื่อ secret จึงคัดลอกจาก `.dev.vars.example` (มีแต่ชื่อ ไม่มีค่าจริง)
+  ถ้าเพิ่ม secret ใหม่ในโค้ด **ต้องเพิ่มชื่อลง `.dev.vars.example` ด้วย** ไม่อย่างนั้น CI จะ typecheck ไม่ผ่าน
+
+### deploy ซ้ำ = อัปเดต ไม่ใช่สร้างใหม่
+
+Cloudflare ดูจากชื่อ worker (`name` ใน wrangler.jsonc) ถ้ามีอยู่แล้วก็อัปโหลดโค้ดทับที่ URL เดิม
+
+| ตอน CI deploy ร้านที่มีอยู่แล้ว | ผล |
+|---|---|
+| URL ร้าน | เหมือนเดิม |
+| ข้อมูลใน D1 (สินค้า ออเดอร์ ผู้ใช้) | ไม่หาย (migration ใหม่จะถูก apply ก่อน deploy) |
+| รูปใน R2 | ไม่หาย |
+| secret (`SHOP_API_KEY`, `SESSION_SECRET`, ...) | ยังอยู่ deploy ไม่ลบ secret |
+
+CI **ไม่สร้าง** D1 / R2 / ร้านใหม่ ส่วนนั้นทำด้วย `scripts/new-shop.mjs` เท่านั้น
+CI แค่อัปเดตโค้ดของร้านที่มีโฟลเดอร์ `shops/<id>/` อยู่ใน `main`
+
+### ร้านที่สร้างแล้วแต่ยังไม่ merge
+
+`new-shop.mjs` deploy ร้านจากเครื่องทันที ร้านใช้งานได้เลยโดยไม่ต้อง merge
+แต่ถ้าโฟลเดอร์ `shops/<id>/` ยังอยู่แค่ใน `dev` **CI จะยังไม่แตะร้านนั้น** จนกว่าจะ merge เข้า `main`
+ระหว่างนั้นถ้าต้องแก้ ให้ deploy จากเครื่อง (ดูคำสั่งด้านล่าง)
+
+### ถ้า deploy แล้วร้านพัง
+
+1. **ย้อนกลับด่วน** ไปเวอร์ชันก่อนหน้า ไม่ต้องแก้โค้ด:
+   `npx wrangler rollback -c shops/<id>/wrangler.jsonc`
+2. **แก้จริง:** แก้บน `dev` → ทดสอบ → merge เข้า `main` → CI deploy ให้ทุกร้าน
+   ถ้าร้านยังไม่อยู่ใน main ให้ deploy จากเครื่องแทน
+
+### wrangler ในเครื่องล็อกอินได้ทีละบัญชี
+
+- **งานตัวกลาง / ร้านลูกค้า:** ล็อกอินบัญชีระบบหลายร้าน
+- **อัปเดตร้านหลักเดิม:** `npx wrangler logout && npx wrangler login` ด้วยบัญชีเดิม → `npm run deploy` → แล้วล็อกอินกลับ
+- **ถ้าล็อกอินผิดบัญชี:** จะได้ error เรื่องสิทธิ์ (Authentication error) แทนที่จะ deploy ผิดที่
+  เพราะทุก config ล็อก `account_id` ไว้แล้ว
+
 ## คำสั่งที่ใช้บ่อย
 
 ```sh
-SHOP=shop-b npm run build && CLOUDFLARE_API_TOKEN=... npx wrangler deploy   # deploy ร้านเดียวด้วยมือ
+SHOP=shop-b npm run build && npx wrangler deploy                            # deploy ร้านเดียวจากเครื่อง (ใช้บัญชีที่ wrangler login ไว้)
+npx wrangler rollback -c shops/shop-b/wrangler.jsonc                        # ย้อนร้านกลับเวอร์ชันก่อนหน้า
 npx wrangler secret put TELEGRAM_BOT_TOKEN -c shops/shop-b/wrangler.jsonc   # ตั้ง secret เพิ่ม
 npx wrangler d1 migrations apply DB --remote -c shops/shop-b/wrangler.jsonc # migrate ร้านเดียว
 ```
