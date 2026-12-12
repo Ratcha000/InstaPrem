@@ -13,8 +13,9 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -45,7 +46,8 @@ if (!["basic", "pro", "unlimited"].includes(a.plan)) die("--plan ต้องเ
 const CONTROL_URL = process.env.CONTROL_URL?.replace(/\/$/, "");
 const CONTROL_ADMIN_TOKEN = process.env.CONTROL_ADMIN_TOKEN;
 if (!dry) {
-  if (!process.env.CLOUDFLARE_API_TOKEN) die("ตั้ง CLOUDFLARE_API_TOKEN (token ของบัญชีร้าน: สิทธิ์ Workers Scripts, D1, R2, Workers Routes = Edit)");
+  if (!process.env.CLOUDFLARE_API_TOKEN)
+    console.log("ℹ ไม่ได้ตั้ง CLOUDFLARE_API_TOKEN — ใช้บัญชีที่ npx wrangler login ไว้ (ต้องเป็นบัญชีเดียวกับ --account)");
   if (!CONTROL_URL || !CONTROL_ADMIN_TOKEN) die("ตั้ง CONTROL_URL และ CONTROL_ADMIN_TOKEN (= ADMIN_API_TOKEN ของตัวกลาง)");
 }
 const shopDir = resolve(ROOT, "shops", a.id);
@@ -60,7 +62,9 @@ function run(cmd, args, opts = {}) {
   console.log(`\n$ ${opts.env?.SHOP ? `SHOP=${opts.env.SHOP} ` : ""}${shown}`);
   if (dry) return "";
   try {
-    return execFileSync(cmd, args, { cwd: ROOT, env: { ...env, ...opts.env }, encoding: "utf8", input: opts.input, stdio: [opts.input ? "pipe" : "inherit", "pipe", "inherit"] });
+    // แสดงผลตรงๆ (เห็นคำถาม y/n ของ wrangler) — ดักไว้เฉพาะคำสั่งที่ต้องอ่านผล (capture) หรือส่ง input
+    const pipeOut = opts.capture || opts.input !== undefined;
+    return execFileSync(cmd, args, { cwd: ROOT, env: { ...env, ...opts.env }, encoding: "utf8", input: opts.input, stdio: [opts.input !== undefined ? "pipe" : "inherit", pipeOut ? "pipe" : "inherit", "inherit"] }) ?? "";
   } catch (e) {
     die(`คำสั่งล้มเหลว: ${shown}\n${e.stdout ?? ""}`);
   }
@@ -71,10 +75,13 @@ const wrangler = (args, opts) => run("npx", ["wrangler", ...args], opts);
 
 const dbName = a.id;
 const bucket = a.id;
-const out = wrangler(["d1", "create", dbName]);
+// สร้างจากโฟลเดอร์ว่าง: ไม่ให้ wrangler อ่าน/แก้ wrangler.jsonc ของร้านหลัก (ซึ่งล็อกไว้กับบัญชีเดิม)
+const bare = dry ? "<tmp>" : mkdtempSync(join(tmpdir(), "new-shop-"));
+const out = wrangler(["d1", "create", dbName, "--cwd", bare, "--no-update-config"], { capture: true });
 const dbId = dry ? "<database_id>" : out.match(/"database_id":\s*"([0-9a-f-]{36})"/)?.[1] ?? out.match(/database_id\s*=\s*"([0-9a-f-]{36})"/)?.[1];
 if (!dbId) die(`อ่าน database_id จากผลของ wrangler d1 create ไม่ได้:\n${out}`);
-wrangler(["r2", "bucket", "create", bucket]);
+wrangler(["r2", "bucket", "create", bucket, "--cwd", bare, "--no-update-config"]);
+if (!dry) rmSync(bare, { recursive: true, force: true });
 
 /* --------------------------- 2) config ของร้าน --------------------------- */
 
