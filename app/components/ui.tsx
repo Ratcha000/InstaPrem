@@ -5,6 +5,7 @@ import { brandFor, categoryLogoUrl } from "~/lib/brands";
 import { TICKET_STATUS, type TicketStatus } from "~/lib/tickets";
 import { useTilt } from "./motion";
 import { Ornament, XMAS } from "./xmas";
+import { shopUI } from "~/lib/shop-ui";
 
 export function imgUrl(key: string | null | undefined) {
   return key ? `/img/${key}` : null;
@@ -94,7 +95,7 @@ export type CardProduct = {
   stock: number;
 };
 
-export function ProductCard({ p }: { p: CardProduct }) {
+function DefaultProductCard({ p }: { p: CardProduct }) {
   const out = p.stock <= 0;
   const low = !out && p.stock <= 3;
   const discount = p.compareAtPrice && p.compareAtPrice > p.price ? Math.round((1 - p.price / p.compareAtPrice) * 100) : 0;
@@ -297,3 +298,7 @@ export function GoogleButton({ next, label = "ดำเนินการต่�
     </a>
   );
 }
+
+/** การ์ดสินค้า (หน้าแรก + รายการสินค้า) — ร้านแทนได้ด้วย shops/<SHOP>/product-card.tsx */
+export const ProductCard = shopUI("product-card", DefaultProductCard);
+export type ProductCardProps = { p: CardProduct };

@@ -4,6 +4,7 @@ import { googleEnabled } from "~/lib/google-oauth.server";
 import { getSettings } from "~/lib/settings.server";
 import { Alert, GoogleButton } from "~/components/ui";
 import { AuthCard } from "~/components/auth-card";
+import { shopUI } from "~/lib/shop-ui";
 
 /** ลืมรหัสผ่าน — ไม่ส่งอีเมล: เข้าด้วย Google หรือขอลิงก์ตั้งรหัสใหม่จากร้าน */
 export async function loader() {
@@ -15,7 +16,7 @@ export function meta() {
   return [{ title: "ลืมรหัสผ่าน" }];
 }
 
-export default function Forgot({ loaderData }: Route.ComponentProps) {
+function Forgot({ loaderData }: Route.ComponentProps) {
   const { google, contact } = loaderData;
   return (
     <AuthCard title="ลืมรหัสผ่าน">
@@ -38,3 +39,7 @@ export default function Forgot({ loaderData }: Route.ComponentProps) {
     </AuthCard>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/forgot.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("forgot", Forgot);
+export type PageProps = Route.ComponentProps;

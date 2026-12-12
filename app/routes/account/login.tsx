@@ -13,6 +13,7 @@ import { safeNext } from "~/lib/safe-next";
 import { verifyTurnstile } from "~/lib/turnstile.server";
 import { Alert, Turnstile } from "~/components/ui";
 import { AuthCard, GoogleSection } from "~/components/auth-card";
+import { shopUI } from "~/lib/shop-ui";
 
 const QUERY_ERRORS: Record<string, string> = {
   google: "เข้าสู่ระบบด้วย Google ไม่สำเร็จ กรุณาลองใหม่",
@@ -71,7 +72,7 @@ export async function action({ request }: Route.ActionArgs) {
   return redirect(next, { headers: { "Set-Cookie": await createCustomerSession(c.id) } });
 }
 
-export default function Login({ loaderData, actionData }: Route.ComponentProps) {
+function Login({ loaderData, actionData }: Route.ComponentProps) {
   const { next, siteKey, google, queryError } = loaderData;
   const busy = useNavigation().state === "submitting";
   const qs = next !== "/account" ? `?next=${encodeURIComponent(next)}` : "";
@@ -99,3 +100,7 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
     </AuthCard>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/login.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("login", Login);
+export type PageProps = Route.ComponentProps;

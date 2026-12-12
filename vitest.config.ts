@@ -6,6 +6,8 @@ export default defineConfig({
     alias: {
       "~": new URL("./app", import.meta.url).pathname,
       "cloudflare:workers": new URL("./test/cloudflare-workers-stub.ts", import.meta.url).pathname,
+      "virtual:shop-ui": new URL("./test/shop-ui-stub.ts", import.meta.url).pathname,
+      "virtual:shop-logo": new URL("./test/shop-logo-stub.ts", import.meta.url).pathname,
     },
   },
   test: { include: ["app/**/*.test.ts", "control/**/*.test.ts", "shared/**/*.test.ts"] },

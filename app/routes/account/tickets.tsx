@@ -7,6 +7,7 @@ import { TICKET_TOPICS, isClosed } from "~/lib/tickets";
 import { Alert, TicketStatusBadge, formatDate } from "~/components/ui";
 import { Icon } from "~/components/icons";
 import { XMAS, XmasEmptyArt } from "~/components/xmas";
+import { shopUI } from "~/lib/shop-ui";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const customer = await requireCustomer(request);
@@ -32,7 +33,7 @@ export function meta() {
 
 type Ticket = Route.ComponentProps["loaderData"]["tickets"][number];
 
-export default function Tickets({ loaderData }: Route.ComponentProps) {
+function Tickets({ loaderData }: Route.ComponentProps) {
   const { tickets } = loaderData;
   const created = Number(useSearchParams()[0].get("created")) || 0;
   const open = tickets.filter((t) => !isClosed(t.status));
@@ -111,3 +112,7 @@ function TicketGroup({ title, tickets, muted }: { title: string; tickets: Ticket
     </section>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/tickets.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("tickets", Tickets);
+export type PageProps = Route.ComponentProps;

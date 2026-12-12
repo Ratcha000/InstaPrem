@@ -6,6 +6,7 @@ import { parseBaht } from "~/lib/money";
 import { CategoryLogo, ProductCard } from "~/components/ui";
 import { HangingLights, XMAS, XmasEmptyArt } from "~/components/xmas";
 import type { loader as layoutLoader } from "./layout";
+import { shopUI } from "~/lib/shop-ui";
 
 const SORTS = [
   ["popular", "ขายดี"],
@@ -32,7 +33,7 @@ export function meta() {
   return [{ title: "สินค้าทั้งหมด" }];
 }
 
-export default function Products({ loaderData }: Route.ComponentProps) {
+function Products({ loaderData }: Route.ComponentProps) {
   const { products, query } = loaderData;
   const shop = useRouteLoaderData<typeof layoutLoader>("routes/shop/layout");
   const submit = useSubmit();
@@ -111,3 +112,7 @@ export default function Products({ loaderData }: Route.ComponentProps) {
     </div>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/products.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("products", Products);
+export type PageProps = Route.ComponentProps;

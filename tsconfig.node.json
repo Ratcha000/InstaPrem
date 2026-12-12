@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["vite.config.ts"],
+  "include": ["vite.config.ts", "app/lib/shop-ui-names.ts"],
   "compilerOptions": {
     "composite": true,
     "strict": true,

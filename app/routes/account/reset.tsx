@@ -9,6 +9,7 @@ import { passwordProblem, PASSWORD_MIN } from "~/lib/password";
 import { clientIp, rateLimit } from "~/lib/rate-limit.server";
 import { Alert } from "~/components/ui";
 import { AuthCard } from "~/components/auth-card";
+import { shopUI } from "~/lib/shop-ui";
 
 /** /reset/:token — ลิงก์ตั้งรหัสผ่านใหม่ที่แอดมินสร้างให้ (ใช้ได้ครั้งเดียว) */
 export async function loader({ params }: Route.LoaderArgs) {
@@ -42,7 +43,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   return redirect("/account", { headers: { "Set-Cookie": await createCustomerSession(found.customer.id) } });
 }
 
-export default function Reset({ loaderData, actionData }: Route.ComponentProps) {
+function Reset({ loaderData, actionData }: Route.ComponentProps) {
   const busy = useNavigation().state === "submitting";
   if (!loaderData.valid) {
     return (
@@ -69,3 +70,7 @@ export default function Reset({ loaderData, actionData }: Route.ComponentProps) 
     </AuthCard>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/reset.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("reset", Reset);
+export type PageProps = Route.ComponentProps;

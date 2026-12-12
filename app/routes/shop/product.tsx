@@ -5,6 +5,7 @@ import { getProductBySlug } from "~/lib/catalog.server";
 import { cart } from "~/lib/cart";
 import { Price, ProductImage } from "~/components/ui";
 import { useTilt } from "~/components/motion";
+import { shopUI } from "~/lib/shop-ui";
 
 function TiltImage({ src, name, hint }: { src: string | null; name: string; hint: string | null }) {
   const ref = useTilt<HTMLDivElement>(6);
@@ -26,7 +27,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
   return p ? [{ title: p.name }, { name: "description", content: p.description.slice(0, 160) }] : [];
 }
 
-export default function Product({ loaderData }: Route.ComponentProps) {
+function Product({ loaderData }: Route.ComponentProps) {
   const { product: p } = loaderData;
   const navigate = useNavigate();
   const [qty, setQty] = useState(1);
@@ -97,3 +98,7 @@ export default function Product({ loaderData }: Route.ComponentProps) {
     </div>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/product.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("product", Product);
+export type PageProps = Route.ComponentProps;

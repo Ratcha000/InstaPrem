@@ -17,6 +17,7 @@ import { Alert, CopyButton, TicketStatusBadge, formatDate } from "~/components/u
 import { MultiImageInput } from "~/components/image-input";
 import { Icon } from "~/components/icons";
 import { TicketThread } from "~/components/ticket-thread";
+import { shopUI } from "~/lib/shop-ui";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   const customer = await requireCustomer(request);
@@ -65,7 +66,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 
 const STEPS = ["แจ้งเรื่อง", "กำลังดำเนินการ", "เสร็จสิ้น"];
 
-export default function TicketPage({ loaderData, actionData }: Route.ComponentProps) {
+function TicketPage({ loaderData, actionData }: Route.ComponentProps) {
   const { ticket, messages, replacement } = loaderData;
   const busy = useNavigation().state === "submitting";
   const closed = isClosed(ticket.status);
@@ -181,3 +182,7 @@ export default function TicketPage({ loaderData, actionData }: Route.ComponentPr
     </div>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/ticket.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("ticket", TicketPage);
+export type PageProps = Route.ComponentProps;

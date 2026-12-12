@@ -11,6 +11,7 @@ import { CredentialList } from "~/components/credential";
 import { Icon } from "~/components/icons";
 import { XMAS, XmasEmptyArt } from "~/components/xmas";
 import { Pagination } from "~/components/pagination";
+import { shopUI } from "~/lib/shop-ui";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const customer = await requireCustomer(request);
@@ -87,7 +88,7 @@ function groupItems(items: Item[]): DayGroup[] {
 /** แจ้งปัญหาได้ ถ้ายังไม่มีเรื่องที่เปิดค้างอยู่ */
 const reportable = (i: Item) => !i.ticket || isClosed(i.ticket.status);
 
-export default function AccountHome({ loaderData }: Route.ComponentProps) {
+function AccountHome({ loaderData }: Route.ComponentProps) {
   const { items, orders, page, pages, categories, categoryId } = loaderData;
   const [sp, setSp] = useSearchParams();
   /** ลิงก์ที่คง filter เดิมไว้ (ไม่พา ?select=1 ไปด้วย — ใช้แค่เปิดโหมดเลือกตอนเข้าหน้า) */
@@ -572,3 +573,7 @@ function ItemDetail({ item }: { item: Item }) {
     </div>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/account.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("account", AccountHome);
+export type PageProps = Route.ComponentProps;

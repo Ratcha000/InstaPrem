@@ -11,6 +11,7 @@ import { verifyTurnstile } from "~/lib/turnstile.server";
 import { Alert, ProductImage, Turnstile } from "~/components/ui";
 import { useCartQuote } from "./cart";
 import { Icon } from "~/components/icons";
+import { shopUI } from "~/lib/shop-ui";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const customer = await requireCustomer(request);
@@ -58,7 +59,7 @@ export async function action({ request }: Route.ActionArgs) {
   return redirect(`/order/${result.order.token}${fromCart}`);
 }
 
-export default function Checkout({ loaderData, actionData }: Route.ComponentProps) {
+function Checkout({ loaderData, actionData }: Route.ComponentProps) {
   const { buyNow, siteKey, email } = loaderData;
   const cartLines = useCart();
   const lines = useMemo(() => (buyNow ? [buyNow] : cartLines), [buyNow, cartLines]);
@@ -166,3 +167,7 @@ export function Steps({ step }: { step: 1 | 2 | 3 }) {
     </ol>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/checkout.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("checkout", Checkout);
+export type PageProps = Route.ComponentProps;

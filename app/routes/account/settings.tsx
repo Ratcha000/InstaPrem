@@ -10,6 +10,7 @@ import { googleEnabled } from "~/lib/google-oauth.server";
 import { rateLimit } from "~/lib/rate-limit.server";
 import { Alert, GoogleButton } from "~/components/ui";
 import { Icon, type IconName } from "~/components/icons";
+import { shopUI } from "~/lib/shop-ui";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const customer = await requireCustomer(request);
@@ -55,7 +56,7 @@ export async function action({ request }: Route.ActionArgs) {
   return data<Result>({ form: "profile", error: "คำขอไม่ถูกต้อง" }, { status: 400 });
 }
 
-export default function AccountSettings({ loaderData, actionData }: Route.ComponentProps) {
+function AccountSettings({ loaderData, actionData }: Route.ComponentProps) {
   const { customer, google } = loaderData;
   const busy = useNavigation().state === "submitting";
   const [sp] = useSearchParams();
@@ -164,3 +165,7 @@ function Section({ icon, title, desc, children }: { icon: IconName; title: strin
 function SubmitRow({ children }: { children: React.ReactNode }) {
   return <div className="flex justify-end pt-1">{children}</div>;
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/account-settings.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("account-settings", AccountSettings);
+export type PageProps = Route.ComponentProps;

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import type { Route } from "./+types/cart";
 import { Link, useFetcher } from "react-router";
 import { cart, useCart } from "~/lib/cart";
 import { formatBaht } from "~/lib/money";
@@ -6,6 +7,7 @@ import { Alert, ProductImage } from "~/components/ui";
 import type { loader as cartApi } from "../api.cart";
 import { Icon } from "~/components/icons";
 import { XMAS, XmasEmptyArt } from "~/components/xmas";
+import { shopUI } from "~/lib/shop-ui";
 
 export function meta() {
   return [{ title: "ตะกร้าสินค้า" }];
@@ -22,7 +24,7 @@ export function useCartQuote(lines: { productId: number; qty: number }[]) {
   return { items: lines.length ? fetcher.data?.items : [], loading: fetcher.state !== "idle" || (lines.length > 0 && !fetcher.data) };
 }
 
-export default function Cart() {
+function Cart() {
   const lines = useCart();
   const { items, loading } = useCartQuote(lines);
   const total = items?.reduce((s, i) => s + i.lineTotal, 0) ?? 0;
@@ -85,3 +87,7 @@ export default function Cart() {
     </div>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/cart.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("cart", Cart);
+export type PageProps = Route.ComponentProps;

@@ -6,6 +6,7 @@ import { MAX_TICKET_BODY, MAX_TICKET_IMAGES, TICKET_RESOLUTION, TICKET_TOPICS, i
 import { cleanBody, createTickets, imagesFromForm, openTicketForItem, ownedStockItems } from "~/lib/tickets.server";
 import { Alert, formatDate } from "~/components/ui";
 import { MultiImageInput } from "~/components/image-input";
+import { shopUI } from "~/lib/shop-ui";
 
 /** สินค้าที่เลือก (?item=1&item=2…) — ต้องเป็นของลูกค้าคนนี้ และยังไม่มีเรื่องเปิดค้าง */
 async function loadItems(request: Request) {
@@ -61,7 +62,7 @@ export async function action({ request }: Route.ActionArgs) {
   return redirect(`/account/tickets?created=${tickets.length}`);
 }
 
-export default function TicketNew({ loaderData, actionData }: Route.ComponentProps) {
+function TicketNew({ loaderData, actionData }: Route.ComponentProps) {
   const { items, pending } = loaderData;
   const busy = useNavigation().state === "submitting";
   const many = items.length > 1;
@@ -169,3 +170,7 @@ function StepTitle({ n, title }: { n: number; title: string }) {
     </div>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/ticket-new.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("ticket-new", TicketNew);
+export type PageProps = Route.ComponentProps;

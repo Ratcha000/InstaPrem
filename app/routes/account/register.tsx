@@ -12,6 +12,7 @@ import { safeNext } from "~/lib/safe-next";
 import { verifyTurnstile } from "~/lib/turnstile.server";
 import { Alert, Turnstile } from "~/components/ui";
 import { AuthCard, GoogleSection } from "~/components/auth-card";
+import { shopUI } from "~/lib/shop-ui";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const next = safeNext(new URL(request.url).searchParams.get("next"));
@@ -60,7 +61,7 @@ export async function action({ request }: Route.ActionArgs) {
   return redirect(next, { headers: { "Set-Cookie": await createCustomerSession(created.id) } });
 }
 
-export default function Register({ loaderData, actionData }: Route.ComponentProps) {
+function Register({ loaderData, actionData }: Route.ComponentProps) {
   const { next, siteKey, google } = loaderData;
   const busy = useNavigation().state === "submitting";
   const qs = next !== "/account" ? `?next=${encodeURIComponent(next)}` : "";
@@ -101,3 +102,7 @@ export default function Register({ loaderData, actionData }: Route.ComponentProp
     </AuthCard>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/register.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("register", Register);
+export type PageProps = Route.ComponentProps;

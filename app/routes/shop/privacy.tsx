@@ -1,5 +1,6 @@
 import type { Route } from "./+types/privacy";
 import { getSettings } from "~/lib/settings.server";
+import { shopUI } from "~/lib/shop-ui";
 
 export async function loader() {
   const s = await getSettings();
@@ -10,7 +11,7 @@ export function meta() {
   return [{ title: "นโยบายความเป็นส่วนตัว" }];
 }
 
-export default function Privacy({ loaderData }: Route.ComponentProps) {
+function Privacy({ loaderData }: Route.ComponentProps) {
   const { shopName, contact } = loaderData;
   return (
     <article className="card mx-auto max-w-2xl space-y-3 p-6 leading-relaxed text-slate-700">
@@ -24,3 +25,7 @@ export default function Privacy({ loaderData }: Route.ComponentProps) {
     </article>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/privacy.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("privacy", Privacy);
+export type PageProps = Route.ComponentProps;

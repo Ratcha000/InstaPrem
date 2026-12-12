@@ -4,6 +4,7 @@ import { requireCustomer } from "~/lib/auth.server";
 import { customerUnreadCount } from "~/lib/tickets.server";
 import { Avatar } from "~/components/ui";
 import { Icon, type IconName } from "~/components/icons";
+import { shopUI } from "~/lib/shop-ui";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const customer = await requireCustomer(request);
@@ -29,7 +30,7 @@ function Badge({ n, className = "" }: { n: number; className?: string }) {
   );
 }
 
-export default function AccountLayout({ loaderData }: Route.ComponentProps) {
+function AccountLayout({ loaderData }: Route.ComponentProps) {
   const { customer, unread } = loaderData;
   return (
     <div className="mx-auto max-w-5xl md:grid md:grid-cols-[220px_minmax(0,1fr)] md:items-start md:gap-8">
@@ -108,3 +109,7 @@ export default function AccountLayout({ loaderData }: Route.ComponentProps) {
     </div>
   );
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/account-layout.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("account-layout", AccountLayout);
+export type PageProps = Route.ComponentProps;

@@ -19,6 +19,7 @@ import { Icon } from "~/components/icons";
 import { Ornament, XMAS } from "~/components/xmas";
 import { CredentialList } from "~/components/credential";
 import { credentialText, type CopyContext, type CopyTemplate } from "~/lib/credential-text";
+import { shopUI } from "~/lib/shop-ui";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   // ต้องเป็นเจ้าของที่ login อยู่เท่านั้น (ลิงก์หลุดไปถึงคนอื่นก็ดูรหัสไม่ได้)
@@ -115,7 +116,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   return submitSlip(order, file);
 }
 
-export default function OrderPage({ loaderData, actionData }: Route.ComponentProps) {
+function OrderPage({ loaderData, actionData }: Route.ComponentProps) {
   if (loaderData.locked) return <LegacyOrder code={loaderData.code} maskedEmail={loaderData.maskedEmail} googleLinked={loaderData.googleLinked} />;
   return <OrderView loaderData={loaderData} actionData={actionData} />;
 }
@@ -423,3 +424,7 @@ function DeliveryCard({ d, no, reportable }: { d: DeliveryItem; no: number; repo
 export function headers() {
   return { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
 }
+
+/** หน้าตาเฉพาะร้าน: shops/<SHOP>/order.tsx (ได้ props เดียวกัน + Default) */
+export default shopUI("order", OrderPage);
+export type PageProps = Route.ComponentProps;

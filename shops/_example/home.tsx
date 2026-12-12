@@ -2,13 +2,14 @@
  * ตัวอย่างหน้าแรกเฉพาะร้าน — คัดลอกไปเป็น shops/<รหัสร้าน>/home.tsx
  * ใช้ข้อมูลชุดเดียวกับหน้าแรกปกติ (loaderData: featured, bestSellers, newest, counts)
  * ไม่มีไฟล์นี้ = ใช้หน้าแรกปกติ (app/routes/shop/home.tsx)
- * import คอมโพเนนต์ของแอปได้ด้วย ~/ เช่น ~/components/ui
+ * import คอมโพเนนต์ของแอปได้ด้วย ~/ เช่น ~/components/ui (ห้าม import ค่าจากไฟล์ใน ~/routes/ — ได้แค่ import type)
  */
 import { Link } from "react-router";
 import { ProductCard } from "~/components/ui";
-import type { HomeProps } from "~/routes/shop/home";
+import type { ShopUIProps } from "~/lib/shop-ui";
+import type { PageProps } from "~/routes/shop/home";
 
-export default function ExampleHome({ loaderData }: HomeProps) {
+export default function ExampleHome({ loaderData }: ShopUIProps<PageProps>) {
   const { featured, bestSellers } = loaderData;
   const products = featured.length ? featured : bestSellers;
   return (
